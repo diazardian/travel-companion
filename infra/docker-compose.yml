@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: nitikara-postgres
+    environment:
+      POSTGRES_USER: nitikara
+      POSTGRES_PASSWORD: nitikara_dev_password
+      POSTGRES_DB: nitikara
+    ports:
+      - "5432:5432"
+    volumes:
+      - nitikara_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nitikara -d nitikara"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nitikara-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ../apps/backend
+      dockerfile: Dockerfile
+    container_name: nitikara-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 3001
+      NODE_ENV: production
+      DATABASE_URL: postgres://nitikara:nitikara_dev_password@postgres:5432/nitikara
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-replace_with_32char_staging_secret_now}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      NUITEE_API_KEY: ${NUITEE_API_KEY:-}
+      ENABLE_NUITEE_EXPERIENCES: ${ENABLE_NUITEE_EXPERIENCES:-false}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+    ports:
+      - "3001:3001"
+
+volumes:
+  nitikara_pgdata:

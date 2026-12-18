@@ -1,0 +1,10 @@
+{
+  "name": "nitikara-monorepo",
+  "private": true,
+  "scripts": {
+    "backend:dev": "bun --cwd apps/backend dev",
+    "backend:test": "bun --cwd apps/backend test",
+    "backend:push": "bun --cwd apps/backend db:push",
+    "backend:seed": "bun --cwd apps/backend db:seed"
+  }
+}

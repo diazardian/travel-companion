@@ -1,0 +1,4 @@
+#include "Generated.xcconfig"
+
+// MapLibre Native provides an arm64 iOS Simulator library.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = $(inherited) x86_64
