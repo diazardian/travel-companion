@@ -27,13 +27,13 @@ describe('CurrencyService live & offline fallback', () => {
     }) as unknown as typeof fetch;
 
     const svc = new CurrencyService(db, cache, mockFetch);
-    const first = await svc.getLiveRate('JPY', 'IDR');
+    const first = await svc.getLiveRate('USD', 'IDR');
     expect(first.rate).toBeCloseTo(106.42, 2);
     expect(first.isCached).toBe(false);
-    expect(first.provider).toBe('frankfurter_ecb');
+    expect(first.provider).toBe('open_er_api');
     expect(fetchCalls).toBe(1);
 
-    const second = await svc.getLiveRate('JPY', 'IDR');
+    const second = await svc.getLiveRate('USD', 'IDR');
     expect(second.isCached).toBe(true);
     expect(fetchCalls).toBe(1);
 
@@ -44,7 +44,7 @@ describe('CurrencyService live & offline fallback', () => {
     }) as unknown as typeof fetch;
 
     const offlineSvc = new CurrencyService(db, offlineCache, failingFetch);
-    const fallback = await offlineSvc.getLiveRate('JPY', 'IDR');
+    const fallback = await offlineSvc.getLiveRate('USD', 'IDR');
     expect(fallback.rate).toBeCloseTo(106.42, 2);
     expect(fallback.isStaleFallback).toBe(true);
   });

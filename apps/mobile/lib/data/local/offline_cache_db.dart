@@ -11,6 +11,7 @@ abstract interface class CacheStore {
   Future<void> saveRate(LiveCurrencyRate rate);
   Future<LiveCurrencyRate?> getRate(String base, String target);
   Future<void> saveExpense(String tripId, TravelExpense expense);
+  Future<void> deleteExpense(String expenseId);
   Future<List<TravelExpense>> getExpenses(String tripId);
   Future<void> toggleSavedStay(String stayId);
   Future<Set<String>> getSavedStayIds();
@@ -63,6 +64,13 @@ class InMemoryCacheStore implements CacheStore {
     final list = _expenses.putIfAbsent(tripId, () => []);
     list.removeWhere((e) => e.id == expense.id);
     list.insert(0, expense);
+  }
+
+  @override
+  Future<void> deleteExpense(String expenseId) async {
+    for (final list in _expenses.values) {
+      list.removeWhere((e) => e.id == expenseId);
+    }
   }
 
   @override
@@ -226,6 +234,16 @@ class OfflineCacheDb implements CacheStore {
         'pending_sync': expense.pendingSync ? 1 : 0,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteExpense(String expenseId) async {
+    final db = await _open();
+    await db.delete(
+      'local_expenses',
+      where: 'id = ?',
+      whereArgs: [expenseId],
     );
   }
 

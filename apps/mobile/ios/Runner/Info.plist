@@ -40,6 +40,10 @@
 	<string>Nitikara uses your location to detect unwritten local rules, live local currency, and transit routes near your stay.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Nitikara alerts you automatically when entering a new city or country outside your home region.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nitikara uses your microphone so you can talk hands-free with your AI travel buddy in Indonesian or English.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Nitikara uses speech recognition to convert your spoken travel questions into text.</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

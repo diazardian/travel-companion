@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_state.dart';
+import '../../core/widgets/app_dialogs.dart';
 import '../../core/widgets/motion_widgets.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -45,35 +47,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final p = context.palette;
+    final lang = widget.appState.profile.preferredLang;
+
     final slides = [
       (
         city: 'Kyoto',
-        heroCaption: 'Kyoto, Japan · Stay & Local Etiquette',
+        heroCaption: 'Kyoto, Japan · Stays, Flights & Local Etiquette',
+        asset: NitikaraAssets.explore3d,
         title: '${l10n.onboardingTitlePrefix}${l10n.appName}',
         subtitle: l10n.onboardingSubtitle,
       ),
       (
-        city: 'Tokyo',
-        heroCaption: 'Tokyo, Japan · Unwritten Rules Alert',
-        title: 'Larangan Tidak Tertulis Muncul Otomatis',
-        subtitle:
-            'Saat terdeteksi di luar daerah asalmu, Nitikara memunculkan pantangan lokal terkurasi beserta sumber resmi yang siap offline.',
+        city: 'Bali',
+        heroCaption: 'Bali, Indonesia · Flexible Trip Planning',
+        asset: NitikaraAssets.itinerary3d,
+        title: l10n.onboardingSlide2Title,
+        subtitle: l10n.onboardingSlide2Subtitle,
       ),
       (
         city: 'Singapore',
-        heroCaption: 'Singapore · Transit Decoder & Live Kurs',
-        title: 'Paham Rute Kereta Rumit, Kurs & Budget',
-        subtitle:
-            'Panduan peron JR Train dan Metro langkah demi langkah, konversi kurs langsung, serta saran hemat AI berbasis posisi homestay.',
+        heroCaption: 'Singapore · Transit Map, Live Rates & Voice AI',
+        asset: NitikaraAssets.companion3d,
+        title: l10n.onboardingSlide3Title,
+        subtitle: l10n.onboardingSlide3Subtitle,
       ),
     ];
     final activeSlide = slides[_pageIndex];
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
       backgroundColor: AppColors.inkPrimary,
       body: Column(
         children: [
-          // Top Parallax Photographic Showcase
           Expanded(
             flex: 5,
             child: Stack(
@@ -90,8 +97,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         var delta = 0.0;
                         if (_pageController.hasClients &&
                             _pageController.position.haveDimensions) {
-                          delta = (_pageController.page ?? _pageIndex.toDouble()) -
-                              index;
+                          delta =
+                              (_pageController.page ?? _pageIndex.toDouble()) -
+                                  index;
                         }
                         return Transform.translate(
                           offset: Offset(delta * 26, 0),
@@ -113,9 +121,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
-                                  Colors.black.withValues(alpha: 0.35),
-                                  Colors.black.withValues(alpha: 0.12),
-                                  Colors.black.withValues(alpha: 0.72),
+                                  Colors.black.withValues(alpha: 0.42),
+                                  Colors.black.withValues(alpha: 0.14),
+                                  Colors.black.withValues(alpha: 0.78),
                                 ],
                               ),
                             ),
@@ -126,16 +134,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             bottom: 22,
                             child: Row(
                               children: [
-                                const Icon(
-                                  Icons.location_on_outlined,
-                                  size: 16,
-                                  color: Colors.white,
+                                Cute3dAsset(
+                                  assetPath: slides[index].asset,
+                                  size: 56,
+                                  borderRadius: 16,
+                                  showBorder: false,
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
                                     slides[index].heroCaption,
-                                    maxLines: 1,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       color: Colors.white,
@@ -153,63 +162,115 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   },
                 ),
 
-                // Top floating navigation bar
+                // Top floating navigation bar with Logo + Language toggle + Skip
                 SafeArea(
                   bottom: false,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
+                      horizontal: 14,
                       vertical: 12,
                     ),
                     child: Align(
                       alignment: Alignment.topCenter,
                       child: Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.48),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.explore_outlined,
-                                  size: 16,
-                                  color: AppColors.coralAccent,
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(5, 4, 10, 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.52),
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  l10n.appName,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const NitikaraLogoMark(
+                                      size: 24,
+                                      borderRadius: 999,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        l10n.appName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
+                          // Quick ID / EN switch right from Onboarding
+                          Container(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.52),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            padding: const EdgeInsets.all(3),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: ['id', 'en'].map((code) {
+                                final active = lang == code;
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () =>
+                                      widget.appState.updateLanguage(code),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? Colors.white
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      code.toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: active
+                                            ? AppColors.inkPrimary
+                                            : Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
                           SizedBox(
-                            height: 44,
+                            height: 36,
                             child: TextButton(
                               style: TextButton.styleFrom(
                                 foregroundColor: Colors.white,
                                 backgroundColor:
                                     Colors.black.withValues(alpha: 0.45),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 padding:
-                                    const EdgeInsets.symmetric(horizontal: 16),
+                                    const EdgeInsets.symmetric(horizontal: 10),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                               ),
                               onPressed: _goToAuth,
-                              child: const Text('Lewati'),
+                              child: Text(
+                                l10n.skip,
+                                style: const TextStyle(fontSize: 13),
+                              ),
                             ),
                           ),
                         ],
@@ -220,15 +281,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ],
             ),
           ),
-
-          // Lower Editorial Content Sheet
           Expanded(
             flex: 4,
             child: Container(
               width: double.infinity,
-              decoration: const BoxDecoration(
-                color: AppColors.canvas,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              decoration: BoxDecoration(
+                color: p.canvas,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
               ),
               child: SafeArea(
                 top: false,
@@ -242,19 +302,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 220),
                             child: Column(
-                              key: ValueKey(_pageIndex),
+                              key: ValueKey('$_pageIndex-$lang'),
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   activeSlide.title,
-                                  style:
-                                      Theme.of(context).textTheme.displaySmall,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .displaySmall
+                                      ?.copyWith(fontSize: 24),
                                 ),
                                 const SizedBox(height: 10),
                                 Text(
                                   activeSlide.subtitle,
-                                  style:
-                                      Theme.of(context).textTheme.bodyMedium,
+                                  style: Theme.of(context).textTheme.bodyMedium,
                                 ),
                               ],
                             ),
@@ -273,9 +334,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 width: active ? 24 : 8,
                                 height: 8,
                                 decoration: BoxDecoration(
-                                  color: active
-                                      ? AppColors.coralAccent
-                                      : AppColors.hairline,
+                                  color: active ? p.coral : p.hairline,
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                               );
@@ -292,9 +351,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ElevatedButton(
                         onPressed: _nextOrFinish,
                         child: Text(
-                          _pageIndex < 2
-                              ? 'Lanjut'
-                              : 'Masuk atau Daftar Akun',
+                          _pageIndex < 2 ? l10n.next : l10n.signInOrRegister,
                         ),
                       ),
                     ],
@@ -304,6 +361,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

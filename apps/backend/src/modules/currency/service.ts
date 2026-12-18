@@ -14,9 +14,24 @@ export interface LiveRateResult {
   isStaleFallback: boolean;
 }
 
+export interface MultiRatesResult {
+  base: string;
+  rates: Record<string, number>;
+  provider: string;
+  fetchedAt: string;
+  isCached: boolean;
+  isStaleFallback: boolean;
+}
+
+export const SUPPORTED_CURRENCIES = [
+  'IDR', 'USD', 'SGD', 'MYR', 'JPY', 'THB', 'KRW', 'EUR',
+  'GBP', 'AUD', 'VND', 'PHP', 'CNY', 'HKD', 'TWD', 'CHF',
+  'CAD', 'NZD', 'AED', 'SAR', 'INR', 'TRY',
+] as const;
+
 /**
- * Baseline reference rates relative to 1 USD used strictly as a last-resort
- * offline safety net when both external FX providers and DB cache have no record.
+ * Last-resort offline baseline relative to 1 USD used ONLY when live internet
+ * providers, Redis cache, and PostgreSQL persisted rates are all unavailable.
  */
 const USD_BASELINE_RATES: Record<string, number> = {
   USD: 1,
@@ -30,6 +45,17 @@ const USD_BASELINE_RATES: Record<string, number> = {
   GBP: 0.79,
   AUD: 1.54,
   VND: 25400,
+  PHP: 58.2,
+  CNY: 7.25,
+  HKD: 7.78,
+  TWD: 32.4,
+  CHF: 0.88,
+  CAD: 1.40,
+  NZD: 1.69,
+  AED: 3.67,
+  SAR: 3.75,
+  INR: 84.5,
+  TRY: 34.8,
 };
 
 export function computeBaselineRate(base: string, target: string): number | null {
@@ -46,7 +72,11 @@ export class CurrencyService {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async getLiveRate(rawBase: string, rawTarget: string): Promise<LiveRateResult> {
+  async getLiveRate(
+    rawBase: string,
+    rawTarget: string,
+    options?: { forceRefresh?: boolean },
+  ): Promise<LiveRateResult> {
     const base = rawBase.trim().toUpperCase();
     const target = rawTarget.trim().toUpperCase();
 
@@ -63,9 +93,11 @@ export class CurrencyService {
     }
 
     const cacheKey = `fx:${base}:${target}`;
-    const cached = await this.cache.getJson<LiveRateResult>(cacheKey);
-    if (cached) {
-      return { ...cached, isCached: true };
+    if (!options?.forceRefresh) {
+      const cached = await this.cache.getJson<LiveRateResult>(cacheKey);
+      if (cached) {
+        return { ...cached, isCached: true };
+      }
     }
 
     const live = await this.fetchFromProviders(base, target);
@@ -110,8 +142,151 @@ export class CurrencyService {
     throw new Error(`Exchange rate unavailable for ${base}/${target}`);
   }
 
+  async getMultiRates(
+    rawBase: string,
+    options?: { forceRefresh?: boolean },
+  ): Promise<MultiRatesResult> {
+    const base = rawBase.trim().toUpperCase();
+    const cacheKey = `fx:multi:${base}`;
+
+    if (!options?.forceRefresh) {
+      const cached = await this.cache.getJson<MultiRatesResult>(cacheKey);
+      if (cached) {
+        return { ...cached, isCached: true };
+      }
+    }
+
+    const fetched = await this.fetchAllFromProviders(base);
+    if (fetched) {
+      await this.cache.setJson(cacheKey, fetched, 1800);
+      return fetched;
+    }
+
+    const fallbackRates: Record<string, number> = {};
+    for (const code of SUPPORTED_CURRENCIES) {
+      const val = code === base ? 1 : computeBaselineRate(base, code);
+      if (val !== null) fallbackRates[code] = val;
+    }
+    return {
+      base,
+      rates: fallbackRates,
+      provider: 'offline_baseline',
+      fetchedAt: new Date().toISOString(),
+      isCached: false,
+      isStaleFallback: true,
+    };
+  }
+
+  private async fetchAllFromProviders(base: string): Promise<MultiRatesResult | null> {
+    // 1. Open ER-API (free, no key, 160+ currencies including IDR, VND, SAR, AED, MYR, THB, JPY)
+    try {
+      const url = `${env.EXCHANGE_RATE_FALLBACK_URL}/${encodeURIComponent(base)}`;
+      const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(4500) });
+      if (res.ok) {
+        const body = (await res.json()) as {
+          result?: string;
+          rates?: Record<string, number>;
+          time_last_update_utc?: string;
+        };
+        if (body.rates && Object.keys(body.rates).length > 5) {
+          const filtered: Record<string, number> = {};
+          for (const code of SUPPORTED_CURRENCIES) {
+            const val = body.rates[code];
+            if (typeof val === 'number' && val > 0) filtered[code] = val;
+          }
+          return {
+            base,
+            rates: filtered,
+            provider: 'open_er_api',
+            fetchedAt: new Date().toISOString(),
+            isCached: false,
+            isStaleFallback: false,
+          };
+        }
+      }
+    } catch {
+      // Fall through to CDN currency API.
+    }
+
+    // 2. Fawaz Ahmed free CDN Currency API (200+ currencies, zero key)
+    try {
+      const lower = base.toLowerCase();
+      const url = `${env.EXCHANGE_RATE_CDN_URL}/${encodeURIComponent(lower)}.json`;
+      const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(4500) });
+      if (res.ok) {
+        const body = (await res.json()) as Record<string, unknown>;
+        const map = body[lower] as Record<string, number> | undefined;
+        if (map && typeof map === 'object') {
+          const filtered: Record<string, number> = {};
+          for (const code of SUPPORTED_CURRENCIES) {
+            const val = map[code.toLowerCase()];
+            if (typeof val === 'number' && val > 0) filtered[code] = val;
+          }
+          if (Object.keys(filtered).length > 5) {
+            return {
+              base,
+              rates: filtered,
+              provider: 'fawaz_currency_cdn',
+              fetchedAt: new Date().toISOString(),
+              isCached: false,
+              isStaleFallback: false,
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to Frankfurter.
+    }
+
+    // 3. Frankfurter ECB feed
+    try {
+      const url = `${env.EXCHANGE_RATE_API_URL}/latest?base=${encodeURIComponent(base)}`;
+      const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(4500) });
+      if (res.ok) {
+        const body = (await res.json()) as { rates?: Record<string, number> };
+        if (body.rates && Object.keys(body.rates).length > 0) {
+          return {
+            base,
+            rates: { [base]: 1, ...body.rates },
+            provider: 'frankfurter_ecb',
+            fetchedAt: new Date().toISOString(),
+            isCached: false,
+            isStaleFallback: false,
+          };
+        }
+      }
+    } catch {
+      // Handled by caller fallback.
+    }
+
+    return null;
+  }
+
   private async fetchFromProviders(base: string, target: string): Promise<LiveRateResult | null> {
-    // 1. Primary: Frankfurter (ECB open rates)
+    // 1. Primary: Open ER-API (broad global + SEA/Asia coverage, free, no API key)
+    try {
+      const url = `${env.EXCHANGE_RATE_FALLBACK_URL}/${encodeURIComponent(base)}`;
+      const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(4000) });
+      if (res.ok) {
+        const body = (await res.json()) as { rates?: Record<string, number> };
+        const rate = body.rates?.[target];
+        if (typeof rate === 'number' && rate > 0) {
+          return {
+            base,
+            target,
+            rate,
+            provider: 'open_er_api',
+            fetchedAt: new Date().toISOString(),
+            isCached: false,
+            isStaleFallback: false,
+          };
+        }
+      }
+    } catch {
+      // Fall through to Frankfurter.
+    }
+
+    // 2. Secondary: Frankfurter (ECB open rates)
     try {
       const url = `${env.EXCHANGE_RATE_API_URL}/latest?base=${encodeURIComponent(base)}&symbols=${encodeURIComponent(target)}`;
       const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(4000) });
@@ -131,22 +306,25 @@ export class CurrencyService {
         }
       }
     } catch {
-      // Fall through to secondary provider.
+      // Fall through to CDN API.
     }
 
-    // 2. Fallback: Open ER-API (broader SEA/Asia currency coverage)
+    // 3. Tertiary: Fawaz Ahmed CDN Currency API (free, 200+ currencies)
     try {
-      const url = `${env.EXCHANGE_RATE_FALLBACK_URL}/${encodeURIComponent(base)}`;
+      const lowerBase = base.toLowerCase();
+      const lowerTarget = target.toLowerCase();
+      const url = `${env.EXCHANGE_RATE_CDN_URL}/${encodeURIComponent(lowerBase)}.json`;
       const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(4000) });
       if (res.ok) {
-        const body = (await res.json()) as { rates?: Record<string, number> };
-        const rate = body.rates?.[target];
+        const body = (await res.json()) as Record<string, unknown>;
+        const map = body[lowerBase] as Record<string, number> | undefined;
+        const rate = map?.[lowerTarget];
         if (typeof rate === 'number' && rate > 0) {
           return {
             base,
             target,
             rate,
-            provider: 'open_er_api',
+            provider: 'fawaz_currency_cdn',
             fetchedAt: new Date().toISOString(),
             isCached: false,
             isStaleFallback: false,

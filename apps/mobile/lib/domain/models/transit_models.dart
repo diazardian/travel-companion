@@ -1,3 +1,39 @@
+class RoutePoint {
+  final double lat;
+  final double lng;
+
+  const RoutePoint({required this.lat, required this.lng});
+
+  factory RoutePoint.fromJson(Map<String, dynamic> json) => RoutePoint(
+        lat: (json['lat'] as num).toDouble(),
+        lng: (json['lng'] as num).toDouble(),
+      );
+}
+
+class RouteWaypoint {
+  final String name;
+  final double lat;
+  final double lng;
+  final String kind; // origin | station | destination
+  final int stepOrder;
+
+  const RouteWaypoint({
+    required this.name,
+    required this.lat,
+    required this.lng,
+    required this.kind,
+    required this.stepOrder,
+  });
+
+  factory RouteWaypoint.fromJson(Map<String, dynamic> json) => RouteWaypoint(
+        name: json['name'] as String? ?? '',
+        lat: (json['lat'] as num).toDouble(),
+        lng: (json['lng'] as num).toDouble(),
+        kind: json['kind'] as String? ?? 'station',
+        stepOrder: (json['stepOrder'] as num?)?.toInt() ?? 1,
+      );
+}
+
 class TransitStep {
   final int order;
   final String mode;
@@ -9,6 +45,8 @@ class TransitStep {
   final String? exitGate;
   final int durationMin;
   final double fareLocal;
+  final double? lat;
+  final double? lng;
 
   const TransitStep({
     required this.order,
@@ -21,6 +59,8 @@ class TransitStep {
     this.exitGate,
     required this.durationMin,
     required this.fareLocal,
+    this.lat,
+    this.lng,
   });
 
   factory TransitStep.fromJson(Map<String, dynamic> json) {
@@ -28,13 +68,15 @@ class TransitStep {
       order: (json['order'] as num?)?.toInt() ?? 1,
       mode: json['mode'] as String? ?? 'rail',
       lineName: json['lineName'] as String? ?? '',
-      lineColorHex: json['lineColorHex'] as String? ?? '#3A86C8',
+      lineColorHex: json['lineColorHex'] as String? ?? '#1D5B9E',
       instruction: json['instruction'] as String? ?? '',
       platformHint: json['platformHint'] as String?,
       trainTypeWarning: json['trainTypeWarning'] as String?,
       exitGate: json['exitGate'] as String?,
       durationMin: (json['durationMin'] as num?)?.toInt() ?? 0,
       fareLocal: (json['fareLocal'] as num?)?.toDouble() ?? 0,
+      lat: (json['lat'] as num?)?.toDouble(),
+      lng: (json['lng'] as num?)?.toDouble(),
     );
   }
 }
@@ -54,6 +96,8 @@ class TransitGuide {
   final String icCardTip;
   final String passSuggestion;
   final List<TransitStep> steps;
+  final List<RoutePoint> routePoints;
+  final List<RouteWaypoint> waypoints;
   final String sourceUrl;
 
   const TransitGuide({
@@ -71,20 +115,22 @@ class TransitGuide {
     required this.icCardTip,
     required this.passSuggestion,
     required this.steps,
+    this.routePoints = const [],
+    this.waypoints = const [],
     required this.sourceUrl,
   });
 
   factory TransitGuide.fromJson(Map<String, dynamic> json) {
     return TransitGuide(
       decoderMode: json['decoderMode'] as String? ?? 'curated_corridor',
-      countryCode: json['countryCode'] as String? ?? 'JP',
+      countryCode: json['countryCode'] as String? ?? 'ID',
       city: json['city'] as String? ?? '',
       title: json['title'] as String? ?? '',
       operatorName: json['operatorName'] as String? ?? '',
-      lineColorHex: json['lineColorHex'] as String? ?? '#3A86C8',
+      lineColorHex: json['lineColorHex'] as String? ?? '#1D5B9E',
       totalDurationMin: (json['totalDurationMin'] as num?)?.toInt() ?? 0,
       totalFareLocal: (json['totalFareLocal'] as num?)?.toDouble() ?? 0,
-      currencyLocal: json['currencyLocal'] as String? ?? 'JPY',
+      currencyLocal: json['currencyLocal'] as String? ?? 'USD',
       totalFareHome: (json['totalFareHome'] as num?)?.toDouble(),
       homeCurrency: json['homeCurrency'] as String? ?? 'IDR',
       icCardTip: json['icCardTip'] as String? ?? '',
@@ -92,6 +138,14 @@ class TransitGuide {
       steps: (json['steps'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map(TransitStep.fromJson)
+          .toList(),
+      routePoints: (json['routePoints'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(RoutePoint.fromJson)
+          .toList(),
+      waypoints: (json['waypoints'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(RouteWaypoint.fromJson)
           .toList(),
       sourceUrl: json['sourceUrl'] as String? ?? '',
     );

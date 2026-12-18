@@ -16,7 +16,7 @@ const EnvSchema = z.object({
   ENABLE_NUITEE_EXPERIENCES: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   GOOGLE_CLIENT_IDS: z.string().optional().default(''),
   GEMINI_API_KEY: z.string().optional().default(''),
-  GEMINI_MODEL: z.string().default('gemini-3.5-flash'),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
   OSM_USER_AGENT: z
     .string()
     .default('NitikaraTravelCompanion/0.1 (contact@nitikara.local)'),
@@ -26,6 +26,15 @@ const EnvSchema = z.object({
   EXCHANGE_RATE_FALLBACK_URL: z
     .string()
     .default('https://open.er-api.com/v6/latest'),
+  EXCHANGE_RATE_CDN_URL: z
+    .string()
+    .default('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies'),
+  OSRM_BASE_URL: z
+    .string()
+    .default('https://router.project-osrm.org'),
+  TTS_SERVICE_URL: z.string().trim().default(''),
+  TTS_API_KEY: z.string().trim().default(''),
+  KOINU_API_URL: z.string().trim().default(''),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

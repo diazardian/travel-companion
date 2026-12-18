@@ -63,5 +63,59 @@ export function createFinanceRoutes(financeService: FinanceService) {
     }
   });
 
+  app.get('/koinu/status', (c) => {
+    const configured = Boolean(process.env.KOINU_API_URL?.trim());
+    return c.json({
+      provider: 'Koinu',
+      connected: false,
+      apiConfigured: configured,
+      schemaVersion: '1.0',
+      supportedSyncFields: [
+        'tripBudget',
+        'expenses',
+        'categoryBreakdown',
+        'exchangeRates',
+      ],
+    });
+  });
+
+  app.post('/koinu/export-preview', async (c) => {
+    const userId = c.get('userId');
+    const body = (await c.req.json().catch(() => ({}))) as { tripId?: string };
+    if (!body.tripId) {
+      return c.json({ error: 'tripId is required' }, 400);
+    }
+    try {
+      const [summary, items] = await Promise.all([
+        financeService.getSummary(userId, body.tripId),
+        financeService.listExpenses(userId, body.tripId),
+      ]);
+      return c.json({
+        koinuLedgerPayload: {
+          schemaVersion: '1.0',
+          sourceApp: 'nitikara',
+          exportedAt: new Date().toISOString(),
+          tripId: body.tripId,
+          homeCurrency: summary.homeCurrency,
+          totalBudgetHome: summary.totalBudgetHome,
+          totalSpentHome: summary.totalSpentHome,
+          transactions: items.map((e) => ({
+            externalId: e.id,
+            title: e.title,
+            category: e.category,
+            amountLocal: e.amountLocal,
+            currencyLocal: e.currencyLocal,
+            amountHome: e.amountHome,
+            exchangeRate: e.exchangeRateToHome,
+            spentAt: e.spentAt,
+          })),
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to build Koinu export preview';
+      return c.json({ error: msg }, msg === 'Trip not found' ? 404 : 500);
+    }
+  });
+
   return app;
 }

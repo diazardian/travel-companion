@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../core/app_state.dart';
+import '../../core/widgets/app_dialogs.dart';
 import '../../core/widgets/motion_widgets.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -46,20 +48,21 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submitEmail() async {
+    final l10n = AppLocalizations.of(context);
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
     final name = _nameCtrl.text.trim();
 
     if (email.isEmpty || !email.contains('@')) {
-      setState(() => _localError = 'Masukkan alamat email yang valid.');
+      setState(() => _localError = l10n.invalidEmail);
       return;
     }
     if (password.length < 6) {
-      setState(() => _localError = 'Kata sandi minimal 6 karakter.');
+      setState(() => _localError = l10n.invalidPassword);
       return;
     }
     if (_isRegister && name.length < 2) {
-      setState(() => _localError = 'Nama lengkap minimal 2 karakter.');
+      setState(() => _localError = l10n.invalidName);
       return;
     }
 
@@ -89,12 +92,16 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final p = context.palette;
+
     return ListenableBuilder(
       listenable: widget.appState,
       builder: (context, _) {
         final busy = _submitting;
+        final lang = widget.appState.profile.preferredLang;
         return Scaffold(
-          backgroundColor: AppColors.canvas,
+          backgroundColor: p.canvas,
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -108,58 +115,54 @@ class _AuthScreenState extends State<AuthScreen> {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: AppColors.coralAccent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(
-                                Icons.explore_outlined,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                            ),
+                            const NitikaraLogoMark(size: 42, borderRadius: 12),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Nitikara',
-                                style: Theme.of(context).textTheme.titleMedium,
+                                l10n.appName,
+                                style: Theme.of(context).textTheme.titleLarge,
                               ),
+                            ),
+                            SegmentedButton<String>(
+                              showSelectedIcon: false,
+                              style: const ButtonStyle(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              segments: const [
+                                ButtonSegment(value: 'id', label: Text('ID')),
+                                ButtonSegment(value: 'en', label: Text('EN')),
+                              ],
+                              selected: {lang},
+                              onSelectionChanged: (set) =>
+                                  widget.appState.updateLanguage(set.first),
                             ),
                           ],
                         ),
                         const SizedBox(height: 24),
-
                         Text(
-                          _isRegister
-                              ? 'Buat akun traveler barumu'
-                              : 'Masuk untuk mulai perjalanan',
+                          _isRegister ? l10n.registerTitle : l10n.signInTitle,
                           style: Theme.of(context).textTheme.displaySmall,
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Masuk atau daftar agar Stay Anchor, deteksi aturan lokal, dan asisten Gemini AI tersimpan di akunmu.',
+                          l10n.authSubtitle,
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 24),
-
-                        // Social Auth
                         OutlinedButton(
                           onPressed: busy ? null : _submitGoogle,
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.g_mobiledata_rounded,
                                 size: 28,
-                                color: AppColors.coralAccent,
+                                color: p.coral,
                               ),
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
-                                  'Lanjutkan dengan Google',
+                                  l10n.continueWithGoogle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.titleSmall,
@@ -169,32 +172,33 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                         const SizedBox(height: 18),
-
-                        const Row(
+                        Row(
                           children: [
-                            Expanded(child: Divider()),
+                            const Expanded(child: Divider()),
                             Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 12),
-                              child: Text('atau gunakan email'),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                l10n.orUseEmail,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             ),
-                            Expanded(child: Divider()),
+                            const Expanded(child: Divider()),
                           ],
                         ),
                         const SizedBox(height: 18),
-
-                        // Mode Toggle Tabs (Masuk / Daftar)
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
-                            color: AppColors.subtleSurface,
+                            color: p.subtle,
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.hairline),
+                            border: Border.all(color: p.hairline),
                           ),
                           child: Row(
                             children: [
                               Expanded(
                                 child: _ModeTab(
-                                  label: 'Masuk',
+                                  label: l10n.signInTab,
                                   selected: !_isRegister,
                                   onTap: busy
                                       ? null
@@ -206,7 +210,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                               Expanded(
                                 child: _ModeTab(
-                                  label: 'Daftar Akun',
+                                  label: l10n.registerTab,
                                   selected: _isRegister,
                                   onTap: busy
                                       ? null
@@ -220,13 +224,12 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-
                         if (_localError != null) ...[
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: AppColors.dangerBg,
+                              color: p.dangerBg,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
@@ -234,18 +237,17 @@ class _AuthScreenState extends State<AuthScreen> {
                               style: Theme.of(context)
                                   .textTheme
                                   .bodySmall
-                                  ?.copyWith(color: AppColors.dangerFg),
+                                  ?.copyWith(color: p.dangerFg),
                             ),
                           ),
                           const SizedBox(height: 12),
                         ],
-
                         if (_isRegister) ...[
                           TextField(
                             controller: _nameCtrl,
                             textInputAction: TextInputAction.next,
                             decoration:
-                                const InputDecoration(labelText: 'Nama Lengkap'),
+                                InputDecoration(labelText: l10n.fullNameLabel),
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -253,7 +255,8 @@ class _AuthScreenState extends State<AuthScreen> {
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(labelText: 'Email'),
+                          decoration:
+                              InputDecoration(labelText: l10n.emailLabel),
                         ),
                         const SizedBox(height: 12),
                         TextField(
@@ -262,11 +265,9 @@ class _AuthScreenState extends State<AuthScreen> {
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => busy ? null : _submitEmail(),
                           decoration: InputDecoration(
-                            labelText: 'Kata Sandi',
+                            labelText: l10n.passwordLabel,
                             suffixIcon: IconButton(
-                              tooltip: _obscurePassword
-                                  ? 'Tampilkan kata sandi'
-                                  : 'Sembunyikan kata sandi',
+                              tooltip: _obscurePassword ? 'Show' : 'Hide',
                               onPressed: () => setState(
                                 () => _obscurePassword = !_obscurePassword,
                               ),
@@ -274,25 +275,19 @@ class _AuthScreenState extends State<AuthScreen> {
                                 _obscurePassword
                                     ? Icons.visibility_outlined
                                     : Icons.visibility_off_outlined,
-                                color: AppColors.textMuted,
+                                color: p.textMuted,
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 20),
-
-                        ElevatedButton(
-                          onPressed: busy ? null : _submitEmail,
-                          child: busy
-                              ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppColors.inkPrimary,
-                                  ),
-                                )
-                              : Text(_isRegister ? 'Buat Akun' : 'Masuk ke Akun'),
+                        LoadingElevatedButton(
+                          isLoading: busy,
+                          label: _isRegister
+                              ? l10n.registerAction
+                              : l10n.signInAction,
+                          loadingLabel: l10n.loading,
+                          onPressed: _submitEmail,
                         ),
                       ],
                     ),
@@ -320,6 +315,7 @@ class _ModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -327,9 +323,9 @@ class _ModeTab extends StatelessWidget {
         height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? AppColors.canvas : Colors.transparent,
+          color: selected ? p.elevated : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          border: selected ? Border.all(color: AppColors.hairline) : null,
+          border: selected ? Border.all(color: p.hairline) : null,
         ),
         child: Text(
           label,
@@ -337,9 +333,7 @@ class _ModeTab extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
                 fontSize: 14,
-                color: selected
-                    ? AppColors.inkPrimary
-                    : AppColors.textSecondary,
+                color: selected ? p.textPrimary : p.textSecondary,
               ),
         ),
       ),

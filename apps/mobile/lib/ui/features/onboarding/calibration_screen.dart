@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../core/app_state.dart';
+import '../../core/widgets/app_dialogs.dart';
 import '../../core/widgets/motion_widgets.dart';
 
 class CalibrationScreen extends StatefulWidget {
@@ -20,6 +22,7 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
   late double _selectedLng;
   late String _selectedCurrency;
   late String _selectedLang;
+  bool _saving = false;
 
   static const _homePresets = [
     (
@@ -84,6 +87,8 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
   }
 
   Future<void> _saveAndEnter() async {
+    if (_saving) return;
+    setState(() => _saving = true);
     await widget.appState.completeCalibration(
       homeCountryCode: _selectedCountry,
       homeCity: _selectedCity,
@@ -92,16 +97,19 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
       homeCurrency: _selectedCurrency,
       preferredLang: _selectedLang,
     );
-    if (mounted) {
-      context.go('/home');
-    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    context.go('/home');
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final p = context.palette;
     final firstName = widget.appState.profile.fullName.trim().split(' ').first;
+
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: p.canvas,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
@@ -114,22 +122,20 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Di mana basis asalmu?',
+                        l10n.calibrationTitle,
                         style: Theme.of(context).textTheme.displaySmall,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Halo $firstName, Nitikara membandingkan posisi GPS nyatamu dengan kota asal untuk memicu aturan lokal & kurs otomatis.',
+                        l10n.calibrationSubtitle(firstName),
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 20),
-
                       Text(
-                        'Pilih Kota Asal & Mata Uang',
+                        l10n.pickHomeCityCurrency,
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 12),
-
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
@@ -147,7 +153,8 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                               _selectedCountry == preset.country;
                           return _HomeCityTile(
                             city: preset.city,
-                            subtitle: '${preset.countryName} · ${preset.currency}',
+                            subtitle:
+                                '${preset.countryName} · ${preset.currency}',
                             imageUrl:
                                 EditorialDestinations.photoForCity(preset.city),
                             selected: selected,
@@ -161,10 +168,9 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                           );
                         },
                       ),
-
                       const SizedBox(height: 20),
                       Text(
-                        'Bahasa Aplikasi',
+                        l10n.appLanguage,
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 10),
@@ -175,14 +181,18 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                           ChoiceChip(
                             label: const Text('Indonesia'),
                             selected: _selectedLang == 'id',
-                            onSelected: (_) =>
-                                setState(() => _selectedLang = 'id'),
+                            onSelected: (_) {
+                              setState(() => _selectedLang = 'id');
+                              widget.appState.updateLanguage('id');
+                            },
                           ),
                           ChoiceChip(
                             label: const Text('English'),
                             selected: _selectedLang == 'en',
-                            onSelected: (_) =>
-                                setState(() => _selectedLang = 'en'),
+                            onSelected: (_) {
+                              setState(() => _selectedLang = 'en');
+                              widget.appState.updateLanguage('en');
+                            },
                           ),
                         ],
                       ),
@@ -191,9 +201,11 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              ElevatedButton(
+              LoadingElevatedButton(
+                isLoading: _saving,
+                label: l10n.saveAndContinue,
+                loadingLabel: l10n.saving,
                 onPressed: _saveAndEnter,
-                child: const Text('Simpan & Masuk Aplikasi'),
               ),
             ],
           ),
@@ -220,6 +232,7 @@ class _HomeCityTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
@@ -232,7 +245,7 @@ class _HomeCityTile extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: selected ? AppColors.inkPrimary : AppColors.hairline,
+                  color: selected ? p.coral : p.hairline,
                   width: selected ? 2.5 : 1,
                 ),
               ),
@@ -252,8 +265,8 @@ class _HomeCityTile extends StatelessWidget {
                         child: Container(
                           width: 24,
                           height: 24,
-                          decoration: const BoxDecoration(
-                            color: AppColors.inkPrimary,
+                          decoration: BoxDecoration(
+                            color: p.coral,
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
@@ -273,11 +286,9 @@ class _HomeCityTile extends StatelessWidget {
             city,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
                   fontSize: 13,
-                  color: selected
-                      ? AppColors.inkPrimary
-                      : AppColors.textSecondary,
+                  color: selected ? p.textPrimary : p.textSecondary,
                 ),
           ),
           Text(

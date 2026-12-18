@@ -127,8 +127,8 @@ export function createApp(deps: AppDependencies) {
   app.get('/docs', Scalar({ url: '/openapi.json' }));
 
   app.route('/api/v1/auth', createAuthRoutes(deps.db, deps.verifyGoogleToken));
-  app.route('/api/v1/trips', createTripsRoutes(deps.db));
-  app.route('/api/v1/discovery', createDiscoveryRoutes(nuitee, env.ENABLE_NUITEE_EXPERIENCES));
+  app.route('/api/v1/trips', createTripsRoutes(deps.db, gemini));
+  app.route('/api/v1/discovery', createDiscoveryRoutes(nuitee, env.ENABLE_NUITEE_EXPERIENCES, fetchImpl));
   app.route('/api/v1/stays', createStaysRoutes(staysService));
   app.route('/api/v1/rules', createRulesRoutes(rulesService));
   app.route('/api/v1/transit', createTransitRoutes(transitService));

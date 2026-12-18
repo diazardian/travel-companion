@@ -353,5 +353,30 @@ void main() {
       expect(appState.filteredStays.length, 1);
       expect(appState.filteredStays.first.city, 'Kyoto');
     });
+
+    test('imports itinerary CSV, sets Travel Mode, caches destination context, and supports dark mode',
+        () async {
+      final count = await appState.importItinerary(
+        format: 'csv',
+        content:
+            'day,time,category,title,location,cost,notes\n1,09:00,flight,Arrive KIX,Osaka,0,T1\n1,15:00,stay,Check in,Kyoto,0,Anchor',
+      );
+      expect(count, 2);
+      expect(appState.itinerary.length, 2);
+
+      await appState.toggleItineraryDone(appState.itinerary.first.id);
+      expect(appState.itinerary.first.isCompleted, isTrue);
+
+      await appState.setTravelMode('travel');
+      expect(appState.isTravelMode, isTrue);
+
+      await appState.setDarkMode(true);
+      expect(appState.isDarkMode, isTrue);
+
+      // Calling ensureDestinationContextLoaded when already loaded should keep stays without resetting
+      final prevCount = appState.stays.length;
+      await appState.ensureDestinationContextLoaded();
+      expect(appState.stays.length, prevCount);
+    });
   });
 }

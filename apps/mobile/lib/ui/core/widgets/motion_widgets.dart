@@ -215,12 +215,13 @@ class _ShimmerBoxState extends State<ShimmerBox>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     if (MediaQuery.disableAnimationsOf(context)) {
       return Container(
         width: widget.width,
         height: widget.height,
         decoration: BoxDecoration(
-          color: AppColors.subtleSurface,
+          color: p.subtle,
           borderRadius: BorderRadius.circular(widget.borderRadius),
         ),
       );
@@ -230,8 +231,8 @@ class _ShimmerBoxState extends State<ShimmerBox>
       animation: _controller,
       builder: (context, _) {
         final color = Color.lerp(
-          const Color(0xFFF2F3F5),
-          const Color(0xFFE6E8EC),
+          p.isDark ? const Color(0xFF1D2129) : const Color(0xFFF2F3F5),
+          p.isDark ? const Color(0xFF282E3A) : const Color(0xFFE6E8EC),
           _controller.value,
         );
         return Container(

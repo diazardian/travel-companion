@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../domain/models/trip_models.dart';
+import '../../../l10n/app_localizations.dart';
 import 'motion_widgets.dart';
 
 class StayGridCard extends StatelessWidget {
@@ -22,14 +23,18 @@ class StayGridCard extends StatelessWidget {
   final VoidCallback onToggleSave;
   final bool compact;
 
-  String _formatNumber(double value) => NumberFormat('#,##0', 'en_US').format(value.round());
+  String _formatNumber(double value) =>
+      NumberFormat('#,##0', 'en_US').format(value.round());
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final p = context.palette;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final distanceLabel = stay.distanceFromAnchorMeters != null
         ? stay.distanceFromAnchorMeters! < 1000
-            ? '${stay.distanceFromAnchorMeters} m dari anchor'
-            : '${(stay.distanceFromAnchorMeters! / 1000).toStringAsFixed(1)} km dari anchor'
+            ? '${stay.distanceFromAnchorMeters} m ${isEn ? 'from anchor' : 'dari anchor'}'
+            : '${(stay.distanceFromAnchorMeters! / 1000).toStringAsFixed(1)} km ${isEn ? 'from anchor' : 'dari anchor'}'
         : stay.neighborhood;
 
     final typeLabel = stay.stayType.isEmpty
@@ -41,11 +46,11 @@ class StayGridCard extends StatelessWidget {
       borderRadius: 20,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.canvas,
+          color: p.elevated,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isAnchor ? AppColors.inkPrimary : AppColors.hairline,
-            width: isAnchor ? 1.5 : 1,
+            color: isAnchor ? p.coral : p.hairline,
+            width: isAnchor ? 1.6 : 1,
           ),
         ),
         child: Column(
@@ -95,19 +100,27 @@ class StayGridCard extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      const Icon(
-                        Icons.star_rounded,
-                        size: 16,
-                        color: AppColors.inkPrimary,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        stay.rating?.toStringAsFixed(1) ?? '—',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                      ),
+                      if (stay.rating != null) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.star_rounded,
+                          size: 16,
+                          color: p.textPrimary,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          stay.rating!.toStringAsFixed(1),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(
+                                fontSize: 13,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -125,7 +138,10 @@ class StayGridCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           text: TextSpan(
-                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],
@@ -134,11 +150,11 @@ class StayGridCard extends StatelessWidget {
                               TextSpan(
                                 text: stay.nightlyPriceLocal != null
                                     ? '${_formatNumber(stay.nightlyPriceLocal!)} ${stay.currencyLocal}'
-                                    : 'Harga belum tersedia',
+                                    : l10n.priceUnavailable,
                               ),
                               if (stay.nightlyPriceLocal != null)
                                 TextSpan(
-                                  text: ' / malam',
+                                  text: ' ${l10n.perNight}',
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                             ],
@@ -149,8 +165,13 @@ class StayGridCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           '~${_formatNumber(stay.nightlyPriceHome!)} ${stay.homeCurrency}',
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                         ),
                       ],

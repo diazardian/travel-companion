@@ -75,7 +75,7 @@ class ApiClient {
           headers: _headers(),
           body: jsonEncode(body),
         )
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 30));
     return _decodeResponse(res);
   }
 
@@ -86,7 +86,17 @@ class ApiClient {
           headers: _headers(),
           body: jsonEncode(body),
         )
-        .timeout(const Duration(seconds: 6));
+        .timeout(const Duration(seconds: 10));
+    return _decodeResponse(res);
+  }
+
+  Future<Map<String, dynamic>> deleteJson(String path) async {
+    final res = await _client
+        .delete(
+          Uri.parse('$baseUrl$path'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 10));
     return _decodeResponse(res);
   }
 

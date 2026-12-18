@@ -1,7 +1,8 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/models/companion_models.dart';
-import '../../domain/models/finance_models.dart';
 import '../../domain/models/discovery_models.dart';
+import '../../domain/models/finance_models.dart';
 import '../../domain/models/local_rule.dart';
 import '../../domain/models/transit_models.dart';
 import '../../domain/models/traveler_profile.dart';
@@ -45,6 +46,8 @@ class ServerTripSyncResult {
   final List<TravelExpense> expenses;
   final BudgetSummary? summary;
   final List<CompanionMessage> chatHistory;
+  final List<ItineraryItem> itinerary;
+  final List<TripBooking> bookings;
 
   const ServerTripSyncResult({
     required this.trip,
@@ -52,6 +55,8 @@ class ServerTripSyncResult {
     required this.expenses,
     required this.summary,
     required this.chatHistory,
+    this.itinerary = const [],
+    this.bookings = const [],
   });
 }
 
@@ -74,6 +79,11 @@ class TravelRepository {
   static const _kHomeCurrencyKey = 'nitikara_home_currency';
   static const _kLangKey = 'nitikara_lang';
   static const _kActiveTripIdKey = 'nitikara_active_trip_id';
+  static const _kDarkModeKey = 'nitikara_dark_mode';
+  static const _kAutoSpeakKey = 'nitikara_voice_autospeak';
+  static const _kLocalItineraryKey = 'nitikara_local_itinerary';
+  static const _kLocalBookingsKey = 'nitikara_local_bookings';
+  static const _kTravelModeKey = 'nitikara_travel_mode';
 
   bool get isAuthenticated =>
       _apiClient.authToken != null && _apiClient.authToken!.isNotEmpty;
@@ -82,8 +92,13 @@ class TravelRepository {
       ({
         bool introSeen,
         bool calibrated,
+        bool isDarkMode,
+        bool autoSpeak,
+        String travelMode,
         TravelerProfile profile,
         String? activeTripId,
+        List<ItineraryItem> localItinerary,
+        List<TripBooking> localBookings,
       })> loadSession({bool fetchRemoteProfile = true}) async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString(_kTokenKey);
@@ -93,7 +108,11 @@ class TravelRepository {
 
     final introSeen = prefs.getBool(_kIntroSeenKey) ?? false;
     final calibrated = prefs.getBool(_kCalibratedKey) ?? false;
+    final isDarkMode = prefs.getBool(_kDarkModeKey) ?? false;
+    final autoSpeak = prefs.getBool(_kAutoSpeakKey) ?? false;
+    final travelMode = prefs.getString(_kTravelModeKey) ?? 'planning';
     final activeTripId = prefs.getString(_kActiveTripIdKey);
+
     var profile = TravelerProfile.guestDefault().copyWith(
       homeCountryCode: prefs.getString(_kHomeCountryKey) ?? 'ID',
       homeCity: prefs.getString(_kHomeCityKey) ?? 'Jakarta',
@@ -107,11 +126,69 @@ class TravelRepository {
       profile = await fetchRemoteProfileOrKeep(profile);
     }
 
+    List<ItineraryItem> localItinerary = [];
+    final rawItin = prefs.getString(_kLocalItineraryKey);
+    if (rawItin != null && rawItin.isNotEmpty) {
+      try {
+        localItinerary = (jsonDecode(rawItin) as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map(ItineraryItem.fromJson)
+            .toList();
+      } catch (_) {}
+    }
+
+    List<TripBooking> localBookings = [];
+    final rawBookings = prefs.getString(_kLocalBookingsKey);
+    if (rawBookings != null && rawBookings.isNotEmpty) {
+      try {
+        localBookings = (jsonDecode(rawBookings) as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map(TripBooking.fromJson)
+            .toList();
+      } catch (_) {}
+    }
+
     return (
       introSeen: introSeen,
       calibrated: calibrated,
+      isDarkMode: isDarkMode,
+      autoSpeak: autoSpeak,
+      travelMode: travelMode,
       profile: profile,
       activeTripId: activeTripId,
+      localItinerary: localItinerary,
+      localBookings: localBookings,
+    );
+  }
+
+  Future<void> saveDarkMode(bool dark) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kDarkModeKey, dark);
+  }
+
+  Future<void> saveAutoSpeak(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAutoSpeakKey, enabled);
+  }
+
+  Future<void> saveTravelMode(String mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kTravelModeKey, mode);
+  }
+
+  Future<void> saveLocalItinerary(List<ItineraryItem> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kLocalItineraryKey,
+      jsonEncode(items.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> saveLocalBookings(List<TripBooking> bookings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kLocalBookingsKey,
+      jsonEncode(bookings.map((e) => e.toJson()).toList()),
     );
   }
 
@@ -227,6 +304,8 @@ class TravelRepository {
     if (isAuthenticated) {
       try {
         await _apiClient.patchJson('/api/v1/auth/profile', {
+          if (profile.fullName.trim().length >= 2)
+            'fullName': profile.fullName.trim(),
           'homeCountryCode': profile.homeCountryCode,
           'homeCity': profile.homeCity,
           'homeLat': profile.homeLat,
@@ -249,7 +328,8 @@ class TravelRepository {
 
     final activeRes = await _apiClient.getJson('/api/v1/trips/active');
     Map<String, dynamic>? tripMap = activeRes['trip'] as Map<String, dynamic>?;
-    Map<String, dynamic>? stayMap = activeRes['primaryStay'] as Map<String, dynamic>?;
+    Map<String, dynamic>? stayMap =
+        activeRes['primaryStay'] as Map<String, dynamic>?;
 
     if (tripMap == null) {
       final createdRes = await _apiClient.postJson('/api/v1/trips', {
@@ -260,6 +340,8 @@ class TravelRepository {
         'startDate': fallbackTrip.startDate.toIso8601String(),
         'endDate': fallbackTrip.endDate.toIso8601String(),
         'totalBudgetHome': fallbackTrip.totalBudgetHome,
+        'mode': fallbackTrip.mode,
+        'travelersCount': fallbackTrip.travelersCount,
         'isActive': true,
         if (fallbackStay != null)
           'stayAnchor': {
@@ -278,6 +360,14 @@ class TravelRepository {
 
     final trip = TravelTrip.fromJson(tripMap);
     final primaryStay = stayMap != null ? StayAnchor.fromJson(stayMap) : null;
+    final serverItinerary = (activeRes['itinerary'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(ItineraryItem.fromJson)
+        .toList();
+    final serverBookings = (activeRes['bookings'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(TripBooking.fromJson)
+        .toList();
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kActiveTripIdKey, trip.id);
@@ -296,9 +386,7 @@ class TravelRepository {
           trip.id,
           TravelExpense.fromJson({...syncedMap, 'pendingSync': false}),
         );
-      } catch (_) {
-        // Keep queued for next sync attempt.
-      }
+      } catch (_) {}
     }
 
     Future<Map<String, dynamic>> safeGet(String path) async {
@@ -325,7 +413,8 @@ class TravelRepository {
     }
 
     final summaryMap = summaryRes['summary'] as Map<String, dynamic>?;
-    final summary = summaryMap != null ? BudgetSummary.fromJson(summaryMap) : null;
+    final summary =
+        summaryMap != null ? BudgetSummary.fromJson(summaryMap) : null;
 
     final history = (historyRes['messages'] as List<dynamic>? ?? [])
         .whereType<Map<String, dynamic>>()
@@ -338,20 +427,45 @@ class TravelRepository {
       expenses: serverExpenses,
       summary: summary,
       chatHistory: history,
+      itinerary: serverItinerary,
+      bookings: serverBookings,
     );
+  }
+
+  Future<TravelTrip?> updateTripOnServer(TravelTrip trip) async {
+    if (!isAuthenticated || trip.id.startsWith('trip-active-')) return null;
+    try {
+      final res = await _apiClient.patchJson('/api/v1/trips/${trip.id}', {
+        'title': trip.title,
+        'destinationCountryCode': trip.destinationCountryCode,
+        'destinationCity': trip.destinationCity,
+        'localCurrency': trip.localCurrency,
+        'startDate': trip.startDate.toIso8601String(),
+        'endDate': trip.endDate.toIso8601String(),
+        'totalBudgetHome': trip.totalBudgetHome,
+        'mode': trip.mode,
+        'travelersCount': trip.travelersCount,
+      });
+      if (res['trip'] is Map<String, dynamic>) {
+        return TravelTrip.fromJson(res['trip'] as Map<String, dynamic>);
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<StayAnchor?> setStayAnchorOnServer({
     required String tripId,
     required BudgetStay stay,
   }) async {
-    if (!isAuthenticated) return null;
+    if (!isAuthenticated || tripId.startsWith('trip-active-')) return null;
     try {
-      final res = await _apiClient.postJson('/api/v1/trips/$tripId/stay-anchor', {
+      final res =
+          await _apiClient.postJson('/api/v1/trips/$tripId/stay-anchor', {
         'name': stay.name,
         'address': '${stay.neighborhood}, ${stay.city}',
         'stayType': stay.stayType,
-        if (stay.nightlyPriceLocal != null) 'nightlyPriceLocal': stay.nightlyPriceLocal,
+        if (stay.nightlyPriceLocal != null)
+          'nightlyPriceLocal': stay.nightlyPriceLocal,
         'currencyLocal': stay.currencyLocal,
         'lat': stay.lat,
         'lng': stay.lng,
@@ -359,11 +473,280 @@ class TravelRepository {
       if (res['primaryStay'] is Map<String, dynamic>) {
         return StayAnchor.fromJson(res['primaryStay'] as Map<String, dynamic>);
       }
-    } catch (_) {
-      // Caller still keeps local primaryStay updated immediately.
-    }
+    } catch (_) {}
     return null;
   }
+
+  // --- Itinerary & Bookings ---
+
+  Future<List<ItineraryItem>> importItinerary({
+    required String tripId,
+    required String format,
+    required String content,
+    required String currencyLocal,
+    bool replaceExisting = false,
+  }) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        final res = await _apiClient.postJson(
+          '/api/v1/trips/$tripId/itinerary/import',
+          {
+            'format': format,
+            'content': content,
+            'replaceExisting': replaceExisting,
+          },
+        );
+        final items = (res['items'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(ItineraryItem.fromJson)
+            .toList();
+        if (items.isNotEmpty) return items;
+      } catch (_) {
+        // Fall through to deterministic local parser
+      }
+    }
+    return parseItineraryLocally(
+      format: format,
+      content: content,
+      currencyLocal: currencyLocal,
+    );
+  }
+
+  List<ItineraryItem> parseItineraryLocally({
+    required String format,
+    required String content,
+    required String currencyLocal,
+  }) {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return const [];
+    if (format == 'json' ||
+        trimmed.startsWith('[') ||
+        trimmed.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        final list = decoded is List
+            ? decoded
+            : (decoded is Map && decoded['items'] is List)
+                ? decoded['items'] as List
+                : <dynamic>[];
+        final items = list.whereType<Map<String, dynamic>>().map((m) {
+          return ItineraryItem.fromJson({
+            'id': 'loc-${DateTime.now().microsecondsSinceEpoch}-${m['title']}',
+            'currencyLocal': currencyLocal,
+            ...m,
+          });
+        }).toList();
+        if (items.isNotEmpty) return items;
+      } catch (_) {}
+    }
+
+    final lines = trimmed
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    if (format == 'csv' || (lines.length >= 2 && lines.first.contains(','))) {
+      final start = lines.first.toLowerCase().contains('day') ? 1 : 0;
+      final out = <ItineraryItem>[];
+      for (var i = start; i < lines.length; i++) {
+        final cols = lines[i]
+            .split(',')
+            .map((c) => c.trim().replaceAll(RegExp(r'^"|"$'), ''))
+            .toList();
+        if (cols.length < 2) continue;
+        final day = int.tryParse(cols[0]) ?? 1;
+        final time = RegExp(r'^\d{1,2}:\d{2}').hasMatch(cols[1])
+            ? cols[1]
+            : '09:00';
+        final cat = cols.length > 2 ? cols[2].toLowerCase() : 'activity';
+        final title = cols.length > 3 ? cols[3] : cols[1];
+        final loc = cols.length > 4 && cols[4].isNotEmpty ? cols[4] : null;
+        final cost = cols.length > 5 ? double.tryParse(cols[5]) : null;
+        final notes = cols.length > 6 && cols[6].isNotEmpty ? cols[6] : null;
+        out.add(
+          ItineraryItem(
+            id: 'csv-$i-${DateTime.now().microsecondsSinceEpoch}',
+            dayNumber: day > 0 ? day : 1,
+            startTime: time,
+            title: title,
+            category: const [
+              'flight',
+              'stay',
+              'food',
+              'activity',
+              'transit',
+              'free',
+            ].contains(cat)
+                ? cat
+                : 'activity',
+            locationName: loc,
+            estimatedCostLocal: cost,
+            currencyLocal: currencyLocal,
+            notes: notes,
+          ),
+        );
+      }
+      if (out.isNotEmpty) return out;
+    }
+
+    var day = 1;
+    final items = <ItineraryItem>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final dayMatch =
+          RegExp(r'^(?:day|hari)\s*(\d+)', caseSensitive: false).firstMatch(line);
+      if (dayMatch != null) {
+        day = int.tryParse(dayMatch.group(1) ?? '1') ?? 1;
+        final rest = line
+            .replaceFirst(
+              RegExp(r'^(?:day|hari)\s*\d+\s*[:.-]?\s*', caseSensitive: false),
+              '',
+            )
+            .trim();
+        if (rest.isEmpty) continue;
+        items.add(
+          ItineraryItem(
+            id: 'txt-$i-${DateTime.now().microsecondsSinceEpoch}',
+            dayNumber: day,
+            startTime: '09:00',
+            title: rest,
+            category: 'activity',
+            currencyLocal: currencyLocal,
+          ),
+        );
+        continue;
+      }
+      final clean = line.replaceFirst(RegExp(r'^[-*•\d.)]+\s*'), '').trim();
+      if (clean.isEmpty) continue;
+      final tMatch = RegExp(r'^(\d{1,2}[:.]\d{2})\s*[-–:]?\s*(.+)$').firstMatch(clean);
+      items.add(
+        ItineraryItem(
+          id: 'txt-$i-${DateTime.now().microsecondsSinceEpoch}',
+          dayNumber: day,
+          startTime: tMatch != null ? tMatch.group(1)!.replaceAll('.', ':') : '10:00',
+          title: tMatch != null ? tMatch.group(2)!.trim() : clean,
+          category: 'activity',
+          currencyLocal: currencyLocal,
+        ),
+      );
+    }
+    return items;
+  }
+
+  Future<ItineraryItem> addItineraryItem(String tripId, ItineraryItem item) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        final res = await _apiClient.postJson(
+          '/api/v1/trips/$tripId/itinerary',
+          item.toJson(),
+        );
+        if (res['item'] is Map<String, dynamic>) {
+          return ItineraryItem.fromJson(res['item'] as Map<String, dynamic>);
+        }
+      } catch (_) {}
+    }
+    return item;
+  }
+
+  Future<void> toggleItineraryCompleted(
+    String tripId,
+    String itemId,
+    bool completed,
+  ) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        await _apiClient.patchJson(
+          '/api/v1/trips/$tripId/itinerary/$itemId',
+          {'isCompleted': completed},
+        );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> deleteItineraryItem(String tripId, String itemId) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        await _apiClient.deleteJson('/api/v1/trips/$tripId/itinerary/$itemId');
+      } catch (_) {}
+    }
+  }
+
+  Future<Map<String, dynamic>> parseBookingText({
+    required String tripId,
+    required String bookingType,
+    required String rawText,
+  }) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        final res = await _apiClient.postJson(
+          '/api/v1/trips/$tripId/bookings/parse',
+          {'bookingType': bookingType, 'rawText': rawText},
+        );
+        if (res['parsed'] is Map<String, dynamic>) {
+          return res['parsed'] as Map<String, dynamic>;
+        }
+      } catch (_) {}
+    }
+    final pnr = RegExp(
+      r'\b(?:PNR|REF|BOOKING|CODE|KODE)[:\s#-]*([A-Z0-9]{5,8})\b',
+      caseSensitive: false,
+    ).firstMatch(rawText)?.group(1);
+    final route = RegExp(r'\b([A-Z]{3})\s*(?:->|→|to|-)\s*([A-Z]{3})\b')
+        .firstMatch(rawText);
+    final dates = RegExp(r'\b(20\d{2}-\d{2}-\d{2})\b')
+        .allMatches(rawText)
+        .map((m) => m.group(1)!)
+        .toList();
+    final firstLine = rawText
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .firstWhere((e) => e.length > 2, orElse: () => 'Booking');
+    return {
+      'title': bookingType == 'flight' && route != null
+          ? 'Flight ${route.group(1)} -> ${route.group(2)}'
+          : firstLine,
+      if (pnr != null) 'confirmationCode': pnr.toUpperCase(),
+      if (route != null) 'originCode': route.group(1),
+      if (route != null) 'destinationCode': route.group(2),
+      if (dates.isNotEmpty && bookingType == 'flight') 'departureTime': dates.first,
+      if (dates.isNotEmpty && bookingType == 'hotel') 'checkInDate': dates.first,
+      if (dates.length > 1 && bookingType == 'hotel') 'checkOutDate': dates[1],
+      if (bookingType == 'hotel') 'address': firstLine,
+    };
+  }
+
+  Future<({TripBooking booking, StayAnchor? primaryStay})> addBooking(
+    String tripId,
+    TripBooking booking,
+  ) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        final res = await _apiClient.postJson(
+          '/api/v1/trips/$tripId/bookings',
+          booking.toJson(),
+        );
+        final saved = res['booking'] is Map<String, dynamic>
+            ? TripBooking.fromJson(res['booking'] as Map<String, dynamic>)
+            : booking;
+        final anchor = res['primaryStay'] is Map<String, dynamic>
+            ? StayAnchor.fromJson(res['primaryStay'] as Map<String, dynamic>)
+            : null;
+        return (booking: saved, primaryStay: anchor);
+      } catch (_) {}
+    }
+    return (booking: booking, primaryStay: null);
+  }
+
+  Future<void> deleteBooking(String tripId, String bookingId) async {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
+      try {
+        await _apiClient.deleteJson('/api/v1/trips/$tripId/bookings/$bookingId');
+      } catch (_) {}
+    }
+  }
+
+  // --- Geo Rules ---
 
   Future<GeoRulesCheckResult> checkGeoRules({
     required double lat,
@@ -402,7 +785,8 @@ class TravelRepository {
       );
     } catch (_) {
       final reverse = await _reverseGeocodeNominatim(lat, lng);
-      final countryCode = (reverse?.countryCode ?? profile.homeCountryCode).toUpperCase();
+      final countryCode =
+          (reverse?.countryCode ?? profile.homeCountryCode).toUpperCase();
       final city = reverse?.city ?? profile.homeCity;
       final currency = _currencyForCountry(countryCode);
       final distFromHome = LocationService.haversineMeters(
@@ -473,6 +857,8 @@ class TravelRepository {
   Future<List<String>> getDownloadedCountryPacks() =>
       _cacheDb.getCachedCountryCodes();
 
+  // --- Stays & Attractions (with lazy load pagination) ---
+
   Future<List<BudgetStay>> fetchBudgetStays({
     required String countryCode,
     required String city,
@@ -491,7 +877,8 @@ class TravelRepository {
         'lat': '$lat',
         'lng': '$lng',
         if (anchorLat != null && anchorLng != null) ...{
-          'anchorLat': '$anchorLat', 'anchorLng': '$anchorLng',
+          'anchorLat': '$anchorLat',
+          'anchorLng': '$anchorLng',
         },
         'homeCurrency': homeCurrency,
         'includeOsm': 'true',
@@ -512,9 +899,7 @@ class TravelRepository {
           .map(BudgetStay.fromJson)
           .toList();
       if (stays.isNotEmpty) return stays;
-    } catch (_) {
-      // Fall through to direct OpenStreetMap Nominatim lookup.
-    }
+    } catch (_) {}
 
     return _fetchLiveOsmNominatimStays(
       countryCode: countryCode,
@@ -559,7 +944,7 @@ class TravelRepository {
         final (q, stayType) = pair;
         try {
           final uri = Uri.parse(
-            'https://nominatim.openstreetmap.org/search?q=${Uri.encodeQueryComponent(q)}&viewbox=$left,$top,$right,$bottom&bounded=1&format=jsonv2&addressdetails=1&limit=6',
+            'https://nominatim.openstreetmap.org/search?q=${Uri.encodeQueryComponent(q)}&viewbox=$left,$top,$right,$bottom&bounded=1&format=jsonv2&addressdetails=1&limit=8',
           );
           final raw = await _apiClient.getExternalJson(
             uri,
@@ -614,7 +999,6 @@ class TravelRepository {
         placeLat,
         placeLng,
       ).round();
-
       if (dist > 5000) continue;
 
       final displayAddress =
@@ -656,68 +1040,212 @@ class TravelRepository {
     if (isAuthenticated) {
       try {
         final data = await _discovery('places', {'q': query});
-        final places = _items(data, 'places').map<DestinationSuggestion>((item) => (
-          id: item['id'] as String,
-          name: item['name'] as String,
-          displayName: item['displayName'] as String,
-          kind: item['kind'] as String,
-          resolved: null,
-        )).toList();
+        final places = _items(data, 'places')
+            .map<DestinationSuggestion>(
+              (item) => (
+                id: item['id'] as String,
+                name: item['name'] as String,
+                displayName: item['displayName'] as String,
+                kind: item['kind'] as String,
+                resolved: null,
+              ),
+            )
+            .toList();
         if (places.isNotEmpty) return places;
-      } catch (_) {
-        // The device can still search if its backend is offline.
-      }
+      } catch (_) {}
     }
-    return (await searchDestinations(query)).map<DestinationSuggestion>((place) => (
-      id: null, name: place.name, displayName: place.displayName,
-      kind: place.kind, resolved: place,
-    )).toList();
+    return (await searchDestinations(query))
+        .map<DestinationSuggestion>(
+          (place) => (
+            id: null,
+            name: place.name,
+            displayName: place.displayName,
+            kind: place.kind,
+            resolved: place,
+          ),
+        )
+        .toList();
   }
 
-  Future<LivePlaceSuggestion> resolveDestination(DestinationSuggestion suggestion) async {
+  Future<LivePlaceSuggestion> resolveDestination(
+    DestinationSuggestion suggestion,
+  ) async {
     if (suggestion.resolved case final resolved?) return resolved;
-    final json = await _discovery('places/${Uri.encodeComponent(suggestion.id!)}', {});
+    final json =
+        await _discovery('places/${Uri.encodeComponent(suggestion.id!)}', {});
     return LivePlaceSuggestion(
-      name: suggestion.name, displayName: suggestion.displayName, kind: suggestion.kind,
-      countryCode: json['countryCode'] as String, city: json['city'] as String,
-      lat: (json['lat'] as num).toDouble(), lng: (json['lng'] as num).toDouble(),
+      name: suggestion.name,
+      displayName: suggestion.displayName,
+      kind: suggestion.kind,
+      countryCode: json['countryCode'] as String,
+      city: json['city'] as String,
+      lat: (json['lat'] as num).toDouble(),
+      lng: (json['lng'] as num).toDouble(),
     );
   }
 
-  Future<List<NearbyActivity>> fetchActivities({
-    required double lat, required double lng, required String language,
-    required String currency, String? from, String? to,
+  Future<({List<NearbyActivity> items, bool hasMore})> fetchActivities({
+    required double lat,
+    required double lng,
+    required String language,
+    required String currency,
+    String? from,
+    String? to,
+    int offset = 0,
+    int limit = 10,
   }) async {
-    final data = await _discovery('activities', {
-      'lat': '$lat', 'lng': '$lng', 'language': language, 'currency': currency,
-      if (from != null && to != null) ...{'from': from, 'to': to},
-    });
-    return _items(data, 'activities').map(NearbyActivity.fromJson).toList();
+    if (isAuthenticated) {
+      try {
+        final data = await _discovery('activities', {
+          'lat': '$lat',
+          'lng': '$lng',
+          'language': language,
+          'currency': currency,
+          'offset': '$offset',
+          'limit': '$limit',
+          'allowOsmFallback': 'true',
+          if (from != null && to != null) ...{'from': from, 'to': to},
+        });
+        final items =
+            _items(data, 'activities').map(NearbyActivity.fromJson).toList();
+        final hasMore = data['hasMore'] as bool? ?? false;
+        if (items.isNotEmpty) return (items: items, hasMore: hasMore);
+      } catch (_) {}
+    }
+    // Free direct Nominatim attraction fallback
+    final osm = await _fetchLiveOsmAttractions(lat, lng, currency);
+    final sliced = osm.skip(offset).take(limit).toList();
+    return (items: sliced, hasMore: offset + limit < osm.length);
   }
 
-  Future<List<DiscoveryAirport>> fetchAirports(String query, {double? lat, double? lng}) async {
-    final data = await _discovery('airports', {
-      'q': query, if (lat != null && lng != null) ...{'lat': '$lat', 'lng': '$lng'},
-    });
-    return _items(data, 'airports').map(DiscoveryAirport.fromJson).toList();
+  Future<List<NearbyActivity>> _fetchLiveOsmAttractions(
+    double lat,
+    double lng,
+    String currency,
+  ) async {
+    const delta = 0.05;
+    final left = (lng - delta).toStringAsFixed(5);
+    final right = (lng + delta).toStringAsFixed(5);
+    final top = (lat + delta).toStringAsFixed(5);
+    final bottom = (lat - delta).toStringAsFixed(5);
+    final out = <NearbyActivity>[];
+    final seen = <String>{};
+    for (final q in const ['attraction', 'museum', 'park']) {
+      try {
+        final uri = Uri.parse(
+          'https://nominatim.openstreetmap.org/search?q=$q&viewbox=$left,$top,$right,$bottom&bounded=1&format=jsonv2&addressdetails=1&limit=6',
+        );
+        final raw = await _apiClient.getExternalJson(
+          uri,
+          timeout: const Duration(seconds: 4),
+        );
+        if (raw is! List<dynamic>) continue;
+        for (final item in raw.whereType<Map<String, dynamic>>()) {
+          final name = (item['name'] as String?)?.trim();
+          final pLat = double.tryParse('${item['lat'] ?? ''}');
+          final pLng = double.tryParse('${item['lon'] ?? ''}');
+          if (name == null || name.isEmpty || pLat == null || pLng == null) {
+            continue;
+          }
+          if (!seen.add(name.toLowerCase())) continue;
+          final dist = LocationService.haversineMeters(lat, lng, pLat, pLng)
+              .round();
+          out.add(
+            NearbyActivity(
+              id: 'osm-a-${item['osm_id'] ?? name}',
+              title: name,
+              description: (item['display_name'] as String?) ?? '',
+              placeDetails: (item['type'] as String?) ?? q,
+              currency: currency,
+              distanceMeters: dist,
+              lat: pLat,
+              lng: pLng,
+              category: q,
+              source: 'osm_nominatim',
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+    out.sort((a, b) => (a.distanceMeters ?? 0).compareTo(b.distanceMeters ?? 0));
+    return out;
+  }
+
+  Future<List<DiscoveryAirport>> fetchAirports(
+    String query, {
+    double? lat,
+    double? lng,
+  }) async {
+    if (isAuthenticated && query.trim().length >= 2) {
+      try {
+        final data = await _discovery('airports', {
+          'q': query,
+          if (lat != null && lng != null) ...{'lat': '$lat', 'lng': '$lng'},
+        });
+        final list =
+            _items(data, 'airports').map(DiscoveryAirport.fromJson).toList();
+        if (list.isNotEmpty) return list;
+      } catch (_) {}
+    }
+    final q = query.trim().toLowerCase();
+    final filtered = DiscoveryAirport.popularCatalog
+        .where(
+          (a) =>
+              q.isEmpty ||
+              a.code.toLowerCase().contains(q) ||
+              a.city.toLowerCase().contains(q) ||
+              a.name.toLowerCase().contains(q),
+        )
+        .map(
+          (a) => DiscoveryAirport(
+            code: a.code,
+            name: a.name,
+            city: a.city,
+            lat: a.lat,
+            lng: a.lng,
+            distanceMeters: lat != null && lng != null
+                ? LocationService.haversineMeters(lat, lng, a.lat, a.lng)
+                    .round()
+                : null,
+          ),
+        )
+        .toList();
+    if (lat != null && lng != null) {
+      filtered.sort(
+        (a, b) => (a.distanceMeters ?? 0).compareTo(b.distanceMeters ?? 0),
+      );
+    }
+    return filtered;
   }
 
   Future<List<FlightOption>> fetchFlights({
-    required String origin, required String destination, required String date,
-    required int adults, required String currency,
+    required String origin,
+    required String destination,
+    required String date,
+    required int adults,
+    required String currency,
   }) async {
     final data = await _apiClient.postJson('/api/v1/discovery/flights', {
-      'origin': origin, 'destination': destination, 'date': date,
-      'adults': adults, 'currency': currency,
+      'origin': origin,
+      'destination': destination,
+      'date': date,
+      'adults': adults,
+      'currency': currency,
     });
     return _items(data, 'flights').map(FlightOption.fromJson).toList();
   }
 
-  Future<Map<String, dynamic>> _discovery(String path, Map<String, String> params) =>
-      _apiClient.getJson(Uri(path: '/api/v1/discovery/$path', queryParameters: params).toString());
+  Future<Map<String, dynamic>> _discovery(
+    String path,
+    Map<String, String> params,
+  ) =>
+      _apiClient.getJson(
+        Uri(path: '/api/v1/discovery/$path', queryParameters: params)
+            .toString(),
+      );
 
   Iterable<Map<String, dynamic>> _items(Map<String, dynamic> data, String key) =>
-      (data[key] as List<dynamic>).whereType<Map<String, dynamic>>();
+      (data[key] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>();
 
   Future<List<LivePlaceSuggestion>> searchDestinations(String query) async {
     final trimmed = query.trim();
@@ -745,8 +1273,11 @@ class TravelRepository {
           final name = ((item['name'] as String?) ?? '').trim().isNotEmpty
               ? (item['name'] as String).trim()
               : city;
-          final displayName = (item['display_name'] as String?) ?? '$name, $city';
-          final kind = (item['type'] as String?) ?? (item['category'] as String?) ?? 'place';
+          final displayName =
+              (item['display_name'] as String?) ?? '$name, $city';
+          final kind = (item['type'] as String?) ??
+              (item['category'] as String?) ??
+              'place';
           return LivePlaceSuggestion(
             name: name,
             displayName: displayName,
@@ -806,9 +1337,12 @@ class TravelRepository {
     }
   }
 
+  // --- Live Multi-Currency Exchange Rates (Free Internet APIs, Zero JPY Lock) ---
+
   Future<LiveCurrencyRate> fetchLiveRate({
     required String baseCurrency,
     required String targetCurrency,
+    bool forceRefresh = false,
   }) async {
     final base = baseCurrency.trim().toUpperCase();
     final target = targetCurrency.trim().toUpperCase();
@@ -822,53 +1356,104 @@ class TravelRepository {
       );
     }
 
+    // 1. Backend live FX (Open ER-API -> Frankfurter -> Fawaz CDN -> Redis/DB)
     try {
       final res = await _apiClient.getJson(
-        '/api/v1/currency/live?base=$base&target=$target',
+        '/api/v1/currency/live?base=$base&target=$target${forceRefresh ? '&forceRefresh=true' : ''}',
       );
       final rate = LiveCurrencyRate.fromJson(res);
       await _cacheDb.saveRate(rate);
       return rate;
-    } catch (_) {
-      // Secondary live fallback directly from Frankfurter ECB feed
-      try {
-        final uri = Uri.parse(
-          'https://api.frankfurter.dev/v1/latest?from=$base&to=$target',
-        );
-        final json = await _apiClient.getExternalJson(uri);
-        if (json is Map<String, dynamic>) {
-          final ratesMap = json['rates'] as Map<String, dynamic>?;
-          final val = (ratesMap?[target] as num?)?.toDouble();
-          if (val != null && val > 0) {
-            final rate = LiveCurrencyRate(
-              base: base,
-              target: target,
-              rate: val,
-              provider: 'frankfurter_live',
-              fetchedAt: DateTime.now().toIso8601String(),
-            );
-            await _cacheDb.saveRate(rate);
-            return rate;
-          }
+    } catch (_) {}
+
+    // 2. Direct Open ER-API free internet feed (160+ currencies, no key)
+    try {
+      final uri = Uri.parse('https://open.er-api.com/v6/latest/$base');
+      final json = await _apiClient.getExternalJson(uri);
+      if (json is Map<String, dynamic>) {
+        final ratesMap = json['rates'] as Map<String, dynamic>?;
+        final val = (ratesMap?[target] as num?)?.toDouble();
+        if (val != null && val > 0) {
+          final rate = LiveCurrencyRate(
+            base: base,
+            target: target,
+            rate: val,
+            provider: 'open_er_api',
+            fetchedAt: DateTime.now().toIso8601String(),
+          );
+          await _cacheDb.saveRate(rate);
+          return rate;
         }
-      } catch (_) {
-        // Fall through to SQLite cached live rate.
       }
+    } catch (_) {}
 
-      final cached = await _cacheDb.getRate(base, target);
-      if (cached != null) return cached;
-
-      return LiveCurrencyRate(
-        base: base,
-        target: target,
-        rate: 0,
-        provider: 'unavailable',
-        fetchedAt: DateTime.now().toIso8601String(),
-        isCached: false,
-        isStaleFallback: true,
+    // 3. Direct Frankfurter ECB live feed
+    try {
+      final uri = Uri.parse(
+        'https://api.frankfurter.dev/v1/latest?from=$base&to=$target',
       );
-    }
+      final json = await _apiClient.getExternalJson(uri);
+      if (json is Map<String, dynamic>) {
+        final ratesMap = json['rates'] as Map<String, dynamic>?;
+        final val = (ratesMap?[target] as num?)?.toDouble();
+        if (val != null && val > 0) {
+          final rate = LiveCurrencyRate(
+            base: base,
+            target: target,
+            rate: val,
+            provider: 'frankfurter_ecb',
+            fetchedAt: DateTime.now().toIso8601String(),
+          );
+          await _cacheDb.saveRate(rate);
+          return rate;
+        }
+      }
+    } catch (_) {}
+
+    final cached = await _cacheDb.getRate(base, target);
+    if (cached != null) return cached;
+
+    return LiveCurrencyRate(
+      base: base,
+      target: target,
+      rate: 0,
+      provider: 'unavailable',
+      fetchedAt: DateTime.now().toIso8601String(),
+      isCached: false,
+      isStaleFallback: true,
+    );
   }
+
+  Future<MultiCurrencyRates?> fetchMultiRates({
+    required String baseCurrency,
+    bool forceRefresh = false,
+  }) async {
+    final base = baseCurrency.trim().toUpperCase();
+    try {
+      final res = await _apiClient.getJson(
+        '/api/v1/currency/rates?base=$base${forceRefresh ? '&forceRefresh=true' : ''}',
+      );
+      return MultiCurrencyRates.fromJson(res);
+    } catch (_) {}
+
+    // Direct free Open ER-API fallback
+    try {
+      final uri = Uri.parse('https://open.er-api.com/v6/latest/$base');
+      final json = await _apiClient.getExternalJson(uri);
+      if (json is Map<String, dynamic> && json['rates'] is Map<String, dynamic>) {
+        return MultiCurrencyRates.fromJson({
+          'base': base,
+          'rates': json['rates'],
+          'provider': 'open_er_api',
+          'fetchedAt': DateTime.now().toIso8601String(),
+        });
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
+  // --- Transit Decoder (with OSRM routePoints & waypoints) ---
 
   Future<TransitGuide> decodeTransit({
     required double originLat,
@@ -879,6 +1464,7 @@ class TravelRepository {
     required String destName,
     required String homeCurrency,
     String preference = 'fewest_transfers',
+    String lang = 'id',
   }) async {
     final res = await _apiClient.postJson('/api/v1/transit/decode', {
       'originLat': originLat,
@@ -889,9 +1475,12 @@ class TravelRepository {
       'destName': destName,
       'homeCurrency': homeCurrency,
       'preference': preference,
+      'lang': lang,
     });
     return TransitGuide.fromJson(res['guide'] as Map<String, dynamic>);
   }
+
+  // --- Finance & Koinu Readiness ---
 
   Future<TravelExpense> logExpense({
     required String tripId,
@@ -906,7 +1495,7 @@ class TravelRepository {
     var pendingSync = true;
     var id = DateTime.now().microsecondsSinceEpoch.toString();
 
-    if (isAuthenticated) {
+    if (isAuthenticated && !tripId.startsWith('trip-active-')) {
       try {
         final res = await _apiClient.postJson('/api/v1/finance/expenses', {
           'tripId': tripId,
@@ -939,12 +1528,34 @@ class TravelRepository {
     return expense;
   }
 
+  Future<void> deleteExpense(String expenseId) async {
+    await _cacheDb.deleteExpense(expenseId);
+    if (isAuthenticated) {
+      try {
+        await _apiClient.deleteJson('/api/v1/finance/expenses/$expenseId');
+      } catch (_) {}
+    }
+  }
+
   Future<BudgetSummary?> fetchServerBudgetSummary(String tripId) async {
-    if (!isAuthenticated) return null;
+    if (!isAuthenticated || tripId.startsWith('trip-active-')) return null;
     try {
       final res = await _apiClient.getJson('/api/v1/finance/summary/$tripId');
       final map = res['summary'] as Map<String, dynamic>?;
       return map != null ? BudgetSummary.fromJson(map) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchKoinuExportPreview(String tripId) async {
+    if (!isAuthenticated || tripId.startsWith('trip-active-')) return null;
+    try {
+      final res = await _apiClient.postJson(
+        '/api/v1/finance/koinu/export-preview',
+        {'tripId': tripId},
+      );
+      return res['koinuLedgerPayload'] as Map<String, dynamic>?;
     } catch (_) {
       return null;
     }
@@ -958,16 +1569,22 @@ class TravelRepository {
   Future<void> toggleSavedStay(String stayId) =>
       _cacheDb.toggleSavedStay(stayId);
 
+  // --- AI Companion ---
+
   Future<CompanionMessage> askCompanion({
     required String message,
     required double lat,
     required double lng,
     String? tripId,
+    String lang = 'id',
+    String travelMode = 'planning',
   }) async {
     final res = await _apiClient.postJson('/api/v1/companion/chat', {
       'message': message,
       'lat': lat,
       'lng': lng,
+      'lang': lang,
+      'travelMode': travelMode,
       if (tripId != null && tripId.isNotEmpty) 'tripId': tripId,
     });
     final mode = res['mode'] as String? ?? 'gemini';
@@ -975,6 +1592,16 @@ class TravelRepository {
       res['message'] as Map<String, dynamic>,
       mode: mode,
     );
+  }
+
+  Future<void> clearCompanionHistory({String? tripId}) async {
+    if (!isAuthenticated) return;
+    try {
+      final q = tripId != null && !tripId.startsWith('trip-active-')
+          ? '?tripId=$tripId'
+          : '';
+      await _apiClient.deleteJson('/api/v1/companion/history$q');
+    } catch (_) {}
   }
 
   static String currencyForCountry(String countryCode) =>
@@ -996,10 +1623,26 @@ class TravelRepository {
         return 'KRW';
       case 'VN':
         return 'VND';
+      case 'PH':
+        return 'PHP';
+      case 'CN':
+        return 'CNY';
+      case 'HK':
+        return 'HKD';
+      case 'TW':
+        return 'TWD';
       case 'GB':
         return 'GBP';
       case 'AU':
         return 'AUD';
+      case 'CH':
+        return 'CHF';
+      case 'AE':
+        return 'AED';
+      case 'SA':
+        return 'SAR';
+      case 'TR':
+        return 'TRY';
       case 'DE':
       case 'FR':
       case 'IT':

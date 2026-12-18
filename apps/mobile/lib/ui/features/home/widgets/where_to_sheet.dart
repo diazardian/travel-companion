@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../data/repositories/travel_repository.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../core/app_state.dart';
+import '../../../core/widgets/app_dialogs.dart';
 
 class WhereToSheet extends StatefulWidget {
   const WhereToSheet({super.key, required this.appState});
@@ -12,10 +14,6 @@ class WhereToSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.canvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (_) => WhereToSheet(appState: appState),
     );
   }
@@ -29,6 +27,7 @@ class _WhereToSheetState extends State<WhereToSheet> {
   List<DestinationSuggestion> _places = [];
   DestinationSuggestion? _selectedPlace;
   bool _searching = false;
+  bool _syncingGps = false;
   String? _searchError;
 
   @override
@@ -45,11 +44,14 @@ class _WhereToSheetState extends State<WhereToSheet> {
 
   Future<void> _searchPlaces() async {
     if (_searching) return;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final query = _queryCtrl.text.trim();
     if (query.length < 2) {
       setState(() {
         _places = [];
-        _searchError = 'Masukkan minimal 2 huruf untuk mencari lokasi.';
+        _searchError = isEn
+            ? 'Enter at least 2 characters to search.'
+            : 'Masukkan minimal 2 huruf untuk mencari lokasi.';
       });
       return;
     }
@@ -64,39 +66,42 @@ class _WhereToSheetState extends State<WhereToSheet> {
         _places = results;
         _searching = false;
         if (results.isEmpty) {
-          _searchError = 'Lokasi "$query" tidak ditemukan.';
+          _searchError = isEn
+              ? 'Location "$query" not found.'
+              : 'Lokasi "$query" tidak ditemukan.';
         }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _searching = false;
-        _searchError = 'Gagal mencari lokasi. Periksa koneksi.';
+        _searchError = isEn
+            ? 'Could not search location. Check connection.'
+            : 'Gagal mencari lokasi. Periksa koneksi.';
       });
     }
   }
 
   Future<void> _useCurrentGps() async {
+    if (_syncingGps) return;
+    setState(() => _syncingGps = true);
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = AppLocalizations.of(context);
     widget.appState.setStaySearchFilters(query: '');
     final ok = await widget.appState.syncDeviceGps();
     if (!mounted) return;
+    setState(() => _syncingGps = false);
     if (ok) {
       nav.pop();
     } else {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'GPS perangkat belum aktif atau izin lokasi belum diberikan.',
-          ),
-        ),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.gpsUnavailable)));
     }
   }
 
   Future<void> _apply() async {
     if (_searching) return;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final nav = Navigator.of(context);
     final selected = _selectedPlace;
     if (selected != null) {
@@ -108,7 +113,9 @@ class _WhereToSheetState extends State<WhereToSheet> {
         if (!mounted) return;
         setState(() {
           _searching = false;
-          _searchError = 'Gagal membuka lokasi. Coba lagi.';
+          _searchError = isEn
+              ? 'Failed to open location. Please retry.'
+              : 'Gagal membuka lokasi. Coba lagi.';
         });
         return;
       }
@@ -130,7 +137,11 @@ class _WhereToSheetState extends State<WhereToSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final p = context.palette;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return SafeArea(
       top: false,
       child: Padding(
@@ -148,7 +159,7 @@ class _WhereToSheetState extends State<WhereToSheet> {
                   width: 38,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.strongBorder,
+                    color: p.strongBorder,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
@@ -158,7 +169,7 @@ class _WhereToSheetState extends State<WhereToSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Ke mana berikutnya?',
+                      l10n.whereNext,
                       style: Theme.of(context).textTheme.headlineMedium,
                     ),
                   ),
@@ -166,7 +177,7 @@ class _WhereToSheetState extends State<WhereToSheet> {
                     width: 44,
                     height: 44,
                     child: IconButton(
-                      tooltip: 'Tutup',
+                      tooltip: l10n.close,
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -174,7 +185,6 @@ class _WhereToSheetState extends State<WhereToSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-
               Row(
                 children: [
                   Expanded(
@@ -183,12 +193,12 @@ class _WhereToSheetState extends State<WhereToSheet> {
                       textInputAction: TextInputAction.search,
                       onSubmitted: (_) => _searchPlaces(),
                       decoration: InputDecoration(
-                        hintText: 'Cari kota, stasiun, atau homestay',
+                        hintText: l10n.searchStayOrArea,
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _queryCtrl.text.isEmpty
                             ? null
                             : IconButton(
-                                tooltip: 'Hapus kata kunci',
+                                tooltip: l10n.reset,
                                 onPressed: () => setState(() {
                                   _queryCtrl.clear();
                                   _places = [];
@@ -205,27 +215,25 @@ class _WhereToSheetState extends State<WhereToSheet> {
                     height: 48,
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(52, 48),
+                        minimumSize: const Size(64, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                       ),
                       onPressed: _searching ? null : _searchPlaces,
-                      child: const Text('Cari'),
+                      child: Text(l10n.search),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
-
-              // Real GPS quick action card
               Material(
-                color: AppColors.subtleSurface,
+                color: p.subtle,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: AppColors.hairline),
+                  side: BorderSide(color: p.hairline),
                 ),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: _useCurrentGps,
+                  onTap: _syncingGps ? null : _useCurrentGps,
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Row(
@@ -234,14 +242,22 @@ class _WhereToSheetState extends State<WhereToSheet> {
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: AppColors.inkPrimary,
+                            color: p.ink,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
-                            Icons.my_location_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
+                          child: _syncingGps
+                              ? Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: p.onInk,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.my_location_rounded,
+                                  color: p.onInk,
+                                  size: 20,
+                                ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -249,11 +265,11 @@ class _WhereToSheetState extends State<WhereToSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Gunakan Lokasi GPS Saya Saat Ini',
+                                l10n.useMyGps,
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               Text(
-                                'Saat ini: ${widget.appState.rulesCheck.detectedCity} (${widget.appState.currentLat.toStringAsFixed(3)}, ${widget.appState.currentLng.toStringAsFixed(3)})',
+                                '${widget.appState.rulesCheck.detectedCity} (${widget.appState.currentLat.toStringAsFixed(3)}, ${widget.appState.currentLng.toStringAsFixed(3)})',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall,
@@ -261,9 +277,9 @@ class _WhereToSheetState extends State<WhereToSheet> {
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
-                          color: AppColors.inkPrimary,
+                          color: p.textPrimary,
                         ),
                       ],
                     ),
@@ -271,13 +287,9 @@ class _WhereToSheetState extends State<WhereToSheet> {
                 ),
               ),
               const SizedBox(height: 14),
-
               if (_searching)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 18),
-                  child: Center(
-                    child: CircularProgressIndicator(color: AppColors.inkPrimary),
-                  ),
+                LiveLoadingPill(
+                  label: isEn ? 'Searching destinations...' : 'Mencari lokasi tujuan...',
                 )
               else if (_searchError != null)
                 Padding(
@@ -285,7 +297,7 @@ class _WhereToSheetState extends State<WhereToSheet> {
                   child: Text(
                     _searchError!,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.dangerFg,
+                          color: p.dangerFg,
                         ),
                   ),
                 )
@@ -299,23 +311,17 @@ class _WhereToSheetState extends State<WhereToSheet> {
                       final place = _places[idx];
                       final selected = _selectedPlace == place;
                       return Material(
-                        color: selected
-                            ? AppColors.coralSoft
-                            : AppColors.subtleSurface,
+                        color: selected ? p.coralSoft : p.subtle,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                           side: BorderSide(
-                            color: selected
-                                ? AppColors.inkPrimary
-                                : AppColors.hairline,
+                            color: selected ? p.coral : p.hairline,
                           ),
                         ),
                         child: ListTile(
                           leading: Icon(
                             Icons.location_on_outlined,
-                            color: selected
-                                ? AppColors.coralAccent
-                                : AppColors.inkPrimary,
+                            color: selected ? p.coral : p.textPrimary,
                           ),
                           title: Text(
                             place.name,
@@ -335,10 +341,11 @@ class _WhereToSheetState extends State<WhereToSheet> {
                 )
               else
                 Text(
-                  'Ketik kota tujuan lalu tekan "Cari" untuk memuat lokasi live via OpenStreetMap, atau tekan "Tampilkan hasil" untuk menyaring penginapan di area ini.',
+                  isEn
+                      ? 'Type a destination city and tap Search, or tap Show Results to filter stays in this area.'
+                      : 'Ketik kota tujuan lalu tekan Cari, atau tekan Tampilkan hasil untuk menyaring penginapan di area ini.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-
               const SizedBox(height: 16),
               const Divider(),
               const SizedBox(height: 12),
@@ -348,11 +355,11 @@ class _WhereToSheetState extends State<WhereToSheet> {
                     height: 48,
                     child: TextButton(
                       onPressed: _reset,
-                      child: const Text(
-                        'Reset',
+                      child: Text(
+                        l10n.reset,
                         style: TextStyle(
                           decoration: TextDecoration.underline,
-                          color: AppColors.inkPrimary,
+                          color: p.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -360,13 +367,12 @@ class _WhereToSheetState extends State<WhereToSheet> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: ElevatedButton(
-                      onPressed: _searching ? null : _apply,
-                      child: Text(
-                        _selectedPlace != null
-                            ? 'Buka ${_selectedPlace!.name}'
-                            : 'Tampilkan hasil',
-                      ),
+                    child: LoadingElevatedButton(
+                      isLoading: _searching,
+                      label: _selectedPlace != null
+                          ? '${isEn ? 'Open' : 'Buka'} ${_selectedPlace!.name}'
+                          : (isEn ? 'Show results' : 'Tampilkan hasil'),
+                      onPressed: _apply,
                     ),
                   ),
                 ],

@@ -8,11 +8,17 @@ export interface GeminiJsonCallParams<T extends z.ZodTypeAny> {
   temperature?: number;
 }
 
+// Ordered fastest/most-available first. gemini-3.5-flash frequently returns
+// 503 (high demand), so it is only used if explicitly set as a fallback last.
 const FALLBACK_MODELS = [
   'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
   'gemini-3-flash-preview',
   'gemini-flash-latest',
 ];
+
+const PER_MODEL_TIMEOUT_MS = 8_000;
+const TOTAL_BUDGET_MS = 14_000;
 
 export class GeminiClient {
   constructor(
@@ -26,7 +32,9 @@ export class GeminiClient {
   }
 
   private get modelPriorityList(): string[] {
-    const candidates = [this.model.trim(), ...FALLBACK_MODELS].filter(Boolean);
+    // env.GEMINI_MODEL is tried last so a congested primary model does not
+    // stall every companion reply behind a 503.
+    const candidates = [...FALLBACK_MODELS, this.model.trim()].filter(Boolean);
     return [...new Set(candidates)];
   }
 
@@ -37,7 +45,10 @@ export class GeminiClient {
       return null;
     }
 
+    const deadline = Date.now() + TOTAL_BUDGET_MS;
     for (const candidateModel of this.modelPriorityList) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 1_000) break;
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         candidateModel,
       )}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
@@ -46,7 +57,7 @@ export class GeminiClient {
         const response = await this.fetchImpl(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.timeout(Math.min(PER_MODEL_TIMEOUT_MS, remaining)),
           body: JSON.stringify({
             systemInstruction: {
               parts: [{ text: params.systemInstruction }],

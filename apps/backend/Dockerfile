@@ -9,4 +9,4 @@ COPY . .
 
 EXPOSE 3001
 
-CMD ["sh", "-c", "./node_modules/.bin/drizzle-kit push --force && bun src/db/seed/run.ts && bun src/index.ts"]
+CMD ["sh", "-c", "bun --bun ./node_modules/.bin/drizzle-kit push --force && bun src/db/seed/run.ts && bun src/index.ts"]

@@ -195,7 +195,9 @@ class _TravelMapState extends State<TravelMap> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) return const ColoredBox(color: AppColors.skyBg);
+    if (!widget.enabled) {
+      return const SizedBox.expand(child: ColoredBox(color: AppColors.skyBg));
+    }
     final attempt = _attempt;
     return Stack(
       fit: StackFit.expand,
@@ -241,7 +243,11 @@ class _TravelMapState extends State<TravelMap> {
                 _attempt++;
               }),
               icon: const Icon(Icons.refresh),
-              label: const Text('Muat ulang peta'),
+              label: Text(
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? 'Reload map'
+                    : 'Muat ulang peta',
+              ),
             ),
           )
         else if (!_styleLoaded)
@@ -254,20 +260,20 @@ class _TravelMapState extends State<TravelMap> {
             top: MediaQuery.paddingOf(context).top + 76,
             right: 16,
             child: Material(
-              color: AppColors.canvas,
+              color: context.palette.elevated,
               borderRadius: BorderRadius.circular(20),
               elevation: 2,
               child: Column(
                 children: [
                   IconButton(
-                    tooltip: 'Kembali ke pusat peta',
+                    tooltip: 'Recenter',
                     onPressed: () => _controller?.animateCamera(
                       widget.recenterCamera ?? widget.camera,
                     ),
                     icon: const Icon(Icons.my_location, size: 21),
                   ),
                   IconButton(
-                    tooltip: 'Ganti tampilan 2D atau 3D',
+                    tooltip: '2D / 3D',
                     onPressed: _toggle3d,
                     icon: const Icon(Icons.view_in_ar_outlined, size: 21),
                   ),

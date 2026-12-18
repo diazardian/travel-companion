@@ -1,4 +1,3 @@
-import '../../core/widgets/google_maps_route.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -6,6 +5,8 @@ import '../../../app/theme/app_colors.dart';
 import '../../../domain/models/trip_models.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../core/app_state.dart';
+import '../../core/widgets/app_dialogs.dart';
+import '../../core/widgets/google_maps_route.dart';
 import '../../core/widgets/motion_widgets.dart';
 
 class StayDetailScreen extends StatefulWidget {
@@ -24,13 +25,45 @@ class StayDetailScreen extends StatefulWidget {
 
 class _StayDetailScreenState extends State<StayDetailScreen> {
   int _selectedTab = 0;
+  bool _settingAnchor = false;
 
   String _formatNumber(double value) =>
       NumberFormat('#,##0', 'en_US').format(value.round());
 
+  Future<void> _confirmAndSetAnchor() async {
+    final l10n = AppLocalizations.of(context);
+    final stay = widget.stay;
+    final hasExistingAnchor = widget.appState.primaryStay != null &&
+        !widget.appState.isStayAnchor(stay);
+
+    if (hasExistingAnchor) {
+      final ok = await AppDialogs.confirm(
+        context,
+        title: l10n.confirmChangeAnchorTitle,
+        body: l10n.confirmChangeAnchorBody(stay.name),
+        assetPath: NitikaraAssets.stay3d,
+      );
+      if (!ok || !mounted) return;
+    }
+
+    setState(() => _settingAnchor = true);
+    try {
+      await widget.appState.setStayAnchor(stay);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.anchorUpdated(stay.name))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _settingAnchor = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final p = context.palette;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
     final stay = widget.stay;
     final tabs = [
       l10n.tabOverview,
@@ -46,7 +79,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
         final isAnchor = widget.appState.isStayAnchor(stay);
         final sourceLabel = switch (stay.source) {
           'nuitee' => 'Nuitée',
-          'curated' => 'Kurasi Nitikara',
+          'curated' => isEn ? 'Nitikara Curated' : 'Kurasi Nitikara',
           'osm_overpass' || 'osm_nominatim' => 'OpenStreetMap',
           _ => '',
         };
@@ -57,10 +90,9 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
             : '0.4 km';
 
         return Scaffold(
-          backgroundColor: AppColors.canvas,
+          backgroundColor: p.canvas,
           body: Column(
             children: [
-              // Editorial Hero Photo + Floating Back / Favorite actions
               Stack(
                 children: [
                   SizedBox(
@@ -102,7 +134,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                         children: [
                           _CircleAction(
                             icon: Icons.arrow_back_rounded,
-                            tooltip: 'Kembali',
+                            tooltip: l10n.back,
                             onTap: () => context.pop(),
                           ),
                           BouncyFavoriteButton(
@@ -116,7 +148,6 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                   ),
                 ],
               ),
-
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
@@ -130,16 +161,17 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                             children: [
                               Row(
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.star_rounded,
                                     size: 16,
-                                    color: AppColors.inkPrimary,
+                                    color: p.textPrimary,
                                   ),
                                   const SizedBox(width: 4),
                                   Expanded(
                                     child: Text(
                                       [
-                                        if (stay.rating case final rating?) rating.toStringAsFixed(1),
+                                        if (stay.rating case final rating?)
+                                          rating.toStringAsFixed(1),
                                         '${stay.neighborhood}, ${stay.city}',
                                         if (sourceLabel.isNotEmpty) sourceLabel,
                                       ].join(' · '),
@@ -149,7 +181,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                                           .textTheme
                                           .bodySmall
                                           ?.copyWith(
-                                            color: AppColors.textPrimary,
+                                            color: p.textPrimary,
                                             fontWeight: FontWeight.w600,
                                           ),
                                     ),
@@ -172,7 +204,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                             Text(
                               stay.nightlyPriceLocal != null
                                   ? '${_formatNumber(stay.nightlyPriceLocal!)} ${stay.currencyLocal}'
-                                  : 'Harga belum tersedia',
+                                  : l10n.priceUnavailable,
                               style: Theme.of(context)
                                   .textTheme
                                   .titleLarge
@@ -184,7 +216,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                             ),
                             if (stay.nightlyPriceHome != null)
                               Text(
-                                '~${_formatNumber(stay.nightlyPriceHome!)} ${stay.homeCurrency}/malam',
+                                '~${_formatNumber(stay.nightlyPriceHome!)} ${stay.homeCurrency} ${l10n.perNight}',
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
@@ -199,14 +231,12 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                       ],
                     ),
                     const SizedBox(height: 18),
-
-                    // Clean 3-column metrics strip
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppColors.subtleSurface,
+                        color: p.subtle,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.hairline),
+                        border: Border.all(color: p.hairline),
                       ),
                       child: Row(
                         children: [
@@ -214,29 +244,27 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                             child: _MetricColumn(
                               icon: Icons.home_work_outlined,
                               value: stay.stayType.toUpperCase(),
-                              label: 'Tipe',
+                              label: isEn ? 'Type' : 'Tipe',
                             ),
                           ),
                           Expanded(
                             child: _MetricColumn(
                               icon: Icons.near_me_outlined,
                               value: distanceLabel,
-                              label: 'Dari Anchor',
+                              label: isEn ? 'From Anchor' : 'Dari Anchor',
                             ),
                           ),
                           Expanded(
                             child: _MetricColumn(
                               icon: Icons.currency_exchange_rounded,
                               value: stay.currencyLocal,
-                              label: 'Zona Kurs',
+                              label: isEn ? 'Currency' : 'Mata Uang',
                             ),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 22),
-
-                    // Animated 4 Underline Tabs
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: List.generate(tabs.length, (idx) {
@@ -255,9 +283,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                               decoration: BoxDecoration(
                                 border: Border(
                                   bottom: BorderSide(
-                                    color: active
-                                        ? AppColors.inkPrimary
-                                        : Colors.transparent,
+                                    color: active ? p.ink : Colors.transparent,
                                     width: 2.5,
                                   ),
                                 ),
@@ -272,8 +298,8 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                                     ?.copyWith(
                                       fontSize: 13,
                                       color: active
-                                          ? AppColors.inkPrimary
-                                          : AppColors.textMuted,
+                                          ? p.textPrimary
+                                          : p.textMuted,
                                       fontWeight: active
                                           ? FontWeight.w700
                                           : FontWeight.w500,
@@ -286,23 +312,20 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                     ),
                     const Divider(),
                     const SizedBox(height: 16),
-
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 200),
                       child: KeyedSubtree(
                         key: ValueKey(_selectedTab),
-                        child: _buildTabContent(context),
+                        child: _buildTabContent(context, isEn),
                       ),
                     ),
                   ],
                 ),
               ),
-
-              // Sticky Editorial Bottom Action Bar
               DecoratedBox(
-                decoration: const BoxDecoration(
-                  color: AppColors.canvas,
-                  border: Border(top: BorderSide(color: AppColors.hairline)),
+                decoration: BoxDecoration(
+                  color: p.canvas,
+                  border: Border(top: BorderSide(color: p.hairline)),
                 ),
                 child: SafeArea(
                   top: false,
@@ -311,24 +334,13 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: ElevatedButton(
-                            onPressed: () async {
-                              await widget.appState.setStayAnchor(stay);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      '${stay.name} diset sebagai Stay Anchor aktif!',
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                            child: Text(
-                              isAnchor ? 'Anchor Aktif' : l10n.setAsStayAnchor,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          child: LoadingElevatedButton(
+                            isLoading: _settingAnchor,
+                            label: isAnchor
+                                ? l10n.activeAnchor
+                                : l10n.setAsStayAnchor,
+                            loadingLabel: l10n.saving,
+                            onPressed: _confirmAndSetAnchor,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -345,9 +357,9 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                                 originLng: isAnchor ? null : anchor?.lng,
                               );
                             },
-                            child: const Tooltip(
-                              message: 'Buka rute di Google Maps',
-                              child: Icon(Icons.directions_outlined),
+                            child: Tooltip(
+                              message: l10n.openGoogleMaps,
+                              child: const Icon(Icons.directions_outlined),
                             ),
                           ),
                         ),
@@ -363,7 +375,8 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
     );
   }
 
-  Widget _buildTabContent(BuildContext context) {
+  Widget _buildTabContent(BuildContext context, bool isEn) {
+    final p = context.palette;
     final stay = widget.stay;
     switch (_selectedTab) {
       case 0:
@@ -378,8 +391,6 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
               children: stay.amenities
                   .map(
                     (a) => Chip(
-                      backgroundColor: AppColors.subtleSurface,
-                      side: const BorderSide(color: AppColors.hairline),
                       label: Text(
                         a,
                         style: Theme.of(context).textTheme.bodySmall,
@@ -394,7 +405,9 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
         final rules = widget.appState.rulesCheck.rules;
         if (rules.isEmpty) {
           return Text(
-            'Tidak ada pantangan khusus aktif di area ini.',
+            isEn
+                ? 'No special local etiquette warnings active in this area.'
+                : 'Tidak ada pantangan khusus aktif di area ini.',
             style: Theme.of(context).textTheme.bodyMedium,
           );
         }
@@ -408,22 +421,20 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.peachBg,
+                      color: p.peachBg,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFF3D7BE)),
+                      border: Border.all(
+                        color: p.peachFg.withValues(alpha: 0.28),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          r.title,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
+                        Text(r.title,
+                            style: Theme.of(context).textTheme.titleSmall),
                         const SizedBox(height: 4),
-                        Text(
-                          r.doInstead,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                        Text(r.doInstead,
+                            style: Theme.of(context).textTheme.bodySmall),
                       ],
                     ),
                   ),
@@ -436,13 +447,28 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Area Transit: ${stay.neighborhood}',
+              '${isEn ? 'Transit Area' : 'Area Transit'}: ${stay.neighborhood}',
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
             Text(
-              'Gunakan tombol ikon kereta di kanan bawah untuk membuka panduan peron JR/Metro dari Stay Anchor menuju lokasi ini.',
+              isEn
+                  ? 'Open Interactive Transit Guide to view live polyline directions and station platforms from your Stay Anchor.'
+                  : 'Buka Peta & Panduan Transit untuk melihat jalur rute interaktif dan panduan peron menuju penginapan ini.',
               style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () {
+                widget.appState.queueTransitDestination(
+                  name: stay.name,
+                  lat: stay.lat,
+                  lng: stay.lng,
+                );
+                context.go('/transit');
+              },
+              icon: const Icon(Icons.directions_subway_outlined),
+              label: Text(AppLocalizations.of(context).transitTitle),
             ),
           ],
         );
@@ -451,14 +477,16 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Estimasi Biaya Menginap',
+              isEn ? 'Estimated Stay Cost' : 'Estimasi Biaya Menginap',
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 6),
             Text(
               stay.nightlyPriceLocal != null
-                  ? '${_formatNumber(stay.nightlyPriceLocal!)} ${stay.currencyLocal}/malam (~${stay.nightlyPriceHome != null ? _formatNumber(stay.nightlyPriceHome!) : '-'} ${stay.homeCurrency})'
-                  : 'Cek tarif terbaru melalui OpenStreetMap atau penyedia akomodasi.',
+                  ? '${_formatNumber(stay.nightlyPriceLocal!)} ${stay.currencyLocal}${AppLocalizations.of(context).perNight} (~${stay.nightlyPriceHome != null ? _formatNumber(stay.nightlyPriceHome!) : '-'} ${stay.homeCurrency})'
+                  : (isEn
+                      ? 'Check live nightly rates using the rate checker on Explore.'
+                      : 'Cek tarif terbaru melalui tombol cek harga hotel di Jelajah.'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -514,17 +542,18 @@ class _MetricColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Row(
       children: [
         Container(
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: AppColors.canvas,
+            color: p.canvas,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.hairline),
+            border: Border.all(color: p.hairline),
           ),
-          child: Icon(icon, size: 17, color: AppColors.coralAccent),
+          child: Icon(icon, size: 17, color: p.coral),
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -535,8 +564,10 @@ class _MetricColumn extends StatelessWidget {
                 value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style:
-                    Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontSize: 13),
               ),
               Text(
                 label,

@@ -1,3 +1,5 @@
+import 'trip_models.dart';
+
 class AiActionCard {
   final String type;
   final String title;
@@ -7,6 +9,7 @@ class AiActionCard {
   final double? lat;
   final double? lng;
   final String? url;
+  final List<ItineraryItem> itineraryItems;
 
   const AiActionCard({
     required this.type,
@@ -17,6 +20,7 @@ class AiActionCard {
     this.lat,
     this.lng,
     this.url,
+    this.itineraryItems = const [],
   });
 
   factory AiActionCard.fromJson(Map<String, dynamic> json) {
@@ -29,6 +33,10 @@ class AiActionCard {
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
       url: json['url'] as String?,
+      itineraryItems: (json['itineraryItems'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(ItineraryItem.fromJson)
+          .toList(),
     );
   }
 }
@@ -55,7 +63,8 @@ class CompanionMessage {
     String mode = 'gemini',
   }) {
     return CompanionMessage(
-      id: json['id'] as String? ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      id: json['id'] as String? ??
+          DateTime.now().microsecondsSinceEpoch.toString(),
       role: json['role'] as String? ?? 'assistant',
       content: json['content'] as String? ?? '',
       actionCards: (json['actionCards'] as List<dynamic>? ?? [])
@@ -63,7 +72,8 @@ class CompanionMessage {
           .map(AiActionCard.fromJson)
           .toList(),
       mode: mode,
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
     );
   }
 }

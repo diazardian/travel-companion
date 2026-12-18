@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../core/app_state.dart';
 
 class PriceRangeSheet extends StatefulWidget {
@@ -13,10 +14,6 @@ class PriceRangeSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.canvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (_) => PriceRangeSheet(appState: appState),
     );
   }
@@ -40,19 +37,19 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
         .toList();
 
     if (prices.isEmpty) {
-      _boundsMin = 2000;
-      _boundsMax = 12000;
+      _boundsMin = 20;
+      _boundsMax = 300;
     } else {
       final rawMin = prices.reduce(min);
       final rawMax = prices.reduce(max);
       _boundsMin = max(0, (rawMin * 0.8).floorToDouble());
-      _boundsMax = max(_boundsMin + 1000, (rawMax * 1.2).ceilToDouble());
+      _boundsMax = max(_boundsMin + 100, (rawMax * 1.2).ceilToDouble());
     }
 
-    final currentMin =
-        (widget.appState.minPriceLocal ?? _boundsMin).clamp(_boundsMin, _boundsMax);
-    final currentMax =
-        (widget.appState.maxPriceLocal ?? _boundsMax).clamp(currentMin, _boundsMax);
+    final currentMin = (widget.appState.minPriceLocal ?? _boundsMin)
+        .clamp(_boundsMin, _boundsMax);
+    final currentMax = (widget.appState.maxPriceLocal ?? _boundsMax)
+        .clamp(currentMin, _boundsMax);
     _values = RangeValues(currentMin, currentMax);
 
     const bucketCount = 14;
@@ -68,13 +65,23 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
     _bins = counts.map((c) => c / maxCount).toList();
   }
 
-  String _format(double value) => NumberFormat('#,##0', 'en_US').format(value.round());
+  String _format(double value) =>
+      NumberFormat('#,##0', 'en_US').format(value.round());
 
   @override
   Widget build(BuildContext context) {
-    final currency = widget.appState.liveRate.base;
+    final l10n = AppLocalizations.of(context);
+    final p = context.palette;
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final currency = widget.appState.stays.isNotEmpty
+        ? widget.appState.stays.first.currencyLocal
+        : widget.appState.liveRate.base;
     final homeCurrency = widget.appState.profile.homeCurrency;
-    final rate = widget.appState.liveRate.rate;
+    final rate = currency == homeCurrency
+        ? 1.0
+        : (widget.appState.liveRate.rate > 0
+            ? widget.appState.liveRate.rate
+            : 1.0);
     final span = max(1.0, _boundsMax - _boundsMin);
 
     return SafeArea(
@@ -90,7 +97,7 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
                 width: 38,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.strongBorder,
+                  color: p.strongBorder,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
@@ -100,7 +107,7 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'Rentang Harga per Malam',
+                    isEn ? 'Nightly Price Range' : 'Rentang Harga per Malam',
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 ),
@@ -108,7 +115,7 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
                   width: 44,
                   height: 44,
                   child: IconButton(
-                    tooltip: 'Tutup',
+                    tooltip: l10n.close,
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded),
                   ),
@@ -117,12 +124,12 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Harga malam dalam $currency, otomatis dikonversi ke $homeCurrency.',
+              isEn
+                  ? 'Nightly rate in $currency, converted live to $homeCurrency.'
+                  : 'Harga malam dalam $currency, otomatis dikonversi ke $homeCurrency.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 20),
-
-            // Distribution Histogram
             SizedBox(
               height: 68,
               child: Row(
@@ -139,9 +146,7 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
                         duration: const Duration(milliseconds: 140),
                         height: max(10, 66 * _bins[idx]),
                         decoration: BoxDecoration(
-                          color: active
-                              ? AppColors.inkPrimary
-                              : AppColors.hairline,
+                          color: active ? p.ink : p.hairline,
                           borderRadius: const BorderRadius.vertical(
                             top: Radius.circular(4),
                           ),
@@ -154,10 +159,10 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
             ),
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                activeTrackColor: AppColors.inkPrimary,
-                inactiveTrackColor: AppColors.hairline,
-                thumbColor: AppColors.inkPrimary,
-                overlayColor: AppColors.inkPrimary.withValues(alpha: 0.12),
+                activeTrackColor: p.ink,
+                inactiveTrackColor: p.hairline,
+                thumbColor: p.ink,
+                overlayColor: p.ink.withValues(alpha: 0.12),
                 trackHeight: 3,
               ),
               child: RangeSlider(
@@ -182,7 +187,7 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _BoundBox(
-                    label: 'Maksimum',
+                    label: isEn ? 'Maximum' : 'Maksimum',
                     value: '${_format(_values.end)} $currency',
                     homeHint: '~${_format(_values.end * rate)} $homeCurrency',
                   ),
@@ -201,11 +206,11 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
                       widget.appState.setStaySearchFilters(resetPrices: true);
                       Navigator.of(context).pop();
                     },
-                    child: const Text(
-                      'Reset',
+                    child: Text(
+                      l10n.reset,
                       style: TextStyle(
                         decoration: TextDecoration.underline,
-                        color: AppColors.inkPrimary,
+                        color: p.textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -221,7 +226,7 @@ class _PriceRangeSheetState extends State<PriceRangeSheet> {
                       );
                       Navigator.of(context).pop();
                     },
-                    child: const Text('Terapkan harga'),
+                    child: Text(isEn ? 'Apply price' : 'Terapkan harga'),
                   ),
                 ),
               ],
@@ -246,12 +251,13 @@ class _BoundBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.subtleSurface,
+        color: p.subtle,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.hairline),
+        border: Border.all(color: p.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

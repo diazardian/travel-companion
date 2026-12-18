@@ -11,6 +11,7 @@ const DecodeTransitSchema = z.object({
   destName: z.string().min(1).max(120),
   homeCurrency: z.string().length(3).default('IDR'),
   preference: z.enum(['cheapest', 'fewest_transfers', 'fastest']).default('fewest_transfers'),
+  lang: z.enum(['id', 'en']).default('id'),
 });
 
 export function createTransitRoutes(transitService: TransitService) {

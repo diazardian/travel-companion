@@ -30,10 +30,23 @@ export interface TransitStep {
   exitGate?: string;
   durationMin: number;
   fareLocal: number;
+  lat?: number;
+  lng?: number;
+}
+
+export interface AiItineraryDraftItem {
+  dayNumber: number;
+  startTime: string;
+  endTime?: string;
+  title: string;
+  category: 'flight' | 'stay' | 'food' | 'activity' | 'transit' | 'free';
+  locationName?: string;
+  estimatedCostLocal?: number;
+  notes?: string;
 }
 
 export interface AiActionCard {
-  type: 'stay_suggestion' | 'savings_tip' | 'transit_hint' | 'rule_alert';
+  type: 'stay_suggestion' | 'savings_tip' | 'transit_hint' | 'rule_alert' | 'itinerary_plan';
   title: string;
   subtitle: string;
   badge?: string;
@@ -41,6 +54,7 @@ export interface AiActionCard {
   lat?: number;
   lng?: number;
   url?: string;
+  itineraryItems?: AiItineraryDraftItem[];
 }
 
 export const users = pgTable('users', {
@@ -75,10 +89,74 @@ export const trips = pgTable(
     startDate: timestamp('start_date').notNull(),
     endDate: timestamp('end_date').notNull(),
     totalBudgetHome: numeric('total_budget_home', { precision: 14, scale: 2 }).notNull(),
+    mode: text('mode').notNull().default('planning'),
+    travelersCount: integer('travelers_count').notNull().default(1),
     isActive: boolean('is_active').default(true).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('trips_user_active_idx').on(t.userId, t.isActive)],
+);
+
+export const itineraryItems = pgTable(
+  'itinerary_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tripId: uuid('trip_id')
+      .references(() => trips.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: uuid('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    dayNumber: integer('day_number').notNull().default(1),
+    dateLabel: text('date_label'),
+    startTime: text('start_time').notNull().default('09:00'),
+    endTime: text('end_time'),
+    title: text('title').notNull(),
+    category: text('category').notNull().default('activity'),
+    locationName: text('location_name'),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    estimatedCostLocal: numeric('estimated_cost_local', { precision: 12, scale: 2 }),
+    currencyLocal: text('currency_local').notNull().default('USD'),
+    notes: text('notes'),
+    isCompleted: boolean('is_completed').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('itinerary_trip_day_idx').on(t.tripId, t.dayNumber, t.sortOrder)],
+);
+
+export const tripBookings = pgTable(
+  'trip_bookings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tripId: uuid('trip_id')
+      .references(() => trips.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: uuid('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    bookingType: text('booking_type').notNull(), // 'flight' | 'hotel'
+    title: text('title').notNull(),
+    provider: text('provider'),
+    confirmationCode: text('confirmation_code'),
+    originCode: text('origin_code'),
+    destinationCode: text('destination_code'),
+    departureTime: text('departure_time'),
+    arrivalTime: text('arrival_time'),
+    checkInDate: text('check_in_date'),
+    checkOutDate: text('check_out_date'),
+    address: text('address'),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    priceLocal: numeric('price_local', { precision: 12, scale: 2 }),
+    currencyLocal: text('currency_local').notNull().default('USD'),
+    rawDocumentText: text('raw_document_text'),
+    attachmentName: text('attachment_name'),
+    isAnchor: boolean('is_anchor').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('trip_bookings_trip_type_idx').on(t.tripId, t.bookingType)],
 );
 
 export const stayAnchors = pgTable(

@@ -3,25 +3,48 @@ import 'app_colors.dart';
 import 'app_typography.dart';
 
 abstract final class AppTheme {
-  static ThemeData light({bool allowNetworkFont = true}) {
-    final textTheme = AppTypography.buildTextTheme(allowNetworkFont: allowNetworkFont);
+  static ThemeData light({bool allowNetworkFont = true}) => _build(
+        palette: NitikaraPalette.light,
+        brightness: Brightness.light,
+        allowNetworkFont: allowNetworkFont,
+      );
+
+  static ThemeData dark({bool allowNetworkFont = true}) => _build(
+        palette: NitikaraPalette.dark,
+        brightness: Brightness.dark,
+        allowNetworkFont: allowNetworkFont,
+      );
+
+  static ThemeData _build({
+    required NitikaraPalette palette,
+    required Brightness brightness,
+    required bool allowNetworkFont,
+  }) {
+    final textTheme = AppTypography.buildTextTheme(
+      allowNetworkFont: allowNetworkFont,
+      brightness: brightness,
+    );
+    final isDark = brightness == Brightness.dark;
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
-      scaffoldBackgroundColor: AppColors.canvas,
-      colorScheme: const ColorScheme.light(
-        primary: AppColors.inkPrimary,
-        onPrimary: Colors.white,
-        secondary: AppColors.coralAccent,
+      brightness: brightness,
+      scaffoldBackgroundColor: palette.canvas,
+      extensions: [palette],
+      colorScheme: ColorScheme(
+        brightness: brightness,
+        primary: palette.ink,
+        onPrimary: palette.onInk,
+        secondary: palette.coral,
         onSecondary: Colors.white,
-        surface: AppColors.canvas,
-        onSurface: AppColors.textPrimary,
-        error: AppColors.dangerFg,
+        error: palette.dangerFg,
+        onError: Colors.white,
+        surface: palette.canvas,
+        onSurface: palette.textPrimary,
       ),
       textTheme: textTheme,
       appBarTheme: AppBarTheme(
-        backgroundColor: AppColors.canvas,
-        foregroundColor: AppColors.textPrimary,
+        backgroundColor: palette.canvas,
+        foregroundColor: palette.textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
@@ -29,10 +52,10 @@ abstract final class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.inkPrimary,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: AppColors.hairline,
-          disabledForegroundColor: AppColors.textMuted,
+          backgroundColor: palette.ink,
+          foregroundColor: palette.onInk,
+          disabledBackgroundColor: palette.hairline,
+          disabledForegroundColor: palette.textMuted,
           elevation: 0,
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
@@ -41,11 +64,25 @@ abstract final class AppTheme {
           textStyle: textTheme.labelLarge,
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.coral,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: palette.hairline,
+          disabledForegroundColor: palette.textMuted,
+          elevation: 0,
+          minimumSize: const Size.fromHeight(50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: textTheme.labelLarge?.copyWith(color: Colors.white),
+        ),
+      ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.inkPrimary,
+          foregroundColor: palette.textPrimary,
           minimumSize: const Size(44, 48),
-          side: const BorderSide(color: AppColors.strongBorder, width: 1.2),
+          side: BorderSide(color: palette.strongBorder, width: 1.2),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -53,11 +90,11 @@ abstract final class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: AppColors.subtleSurface,
-        selectedColor: AppColors.inkPrimary,
-        labelStyle: textTheme.bodySmall?.copyWith(color: AppColors.textPrimary),
-        secondaryLabelStyle: textTheme.bodySmall?.copyWith(color: Colors.white),
-        side: const BorderSide(color: AppColors.hairline),
+        backgroundColor: palette.subtle,
+        selectedColor: palette.ink,
+        labelStyle: textTheme.bodySmall?.copyWith(color: palette.textPrimary),
+        secondaryLabelStyle: textTheme.bodySmall?.copyWith(color: palette.onInk),
+        side: BorderSide(color: palette.hairline),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(999),
         ),
@@ -65,23 +102,48 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.subtleSurface,
+        fillColor: palette.subtle,
+        labelStyle: TextStyle(color: palette.textSecondary),
+        hintStyle: TextStyle(color: palette.textMuted),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.hairline),
+          borderSide: BorderSide(color: palette.hairline),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.hairline),
+          borderSide: BorderSide(color: palette.hairline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.inkPrimary, width: 1.5),
+          borderSide: BorderSide(color: palette.ink, width: 1.5),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.hairline,
+      dialogTheme: DialogThemeData(
+        backgroundColor: palette.elevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isDark ? palette.elevated : AppColors.inkPrimary,
+        contentTextStyle: TextStyle(
+          color: isDark ? palette.textPrimary : Colors.white,
+          fontWeight: FontWeight.w500,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      dividerTheme: DividerThemeData(
+        color: palette.hairline,
         thickness: 1,
         space: 1,
       ),

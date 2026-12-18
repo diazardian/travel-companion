@@ -5,6 +5,7 @@ import '../ui/core/app_state.dart';
 import '../ui/core/widgets/bottom_nav_shell.dart';
 import '../ui/features/auth/auth_screen.dart';
 import '../ui/features/companion_ai/companion_screen.dart';
+import '../ui/features/flights/flights_screen.dart';
 import '../ui/features/home/home_screen.dart';
 import '../ui/features/onboarding/calibration_screen.dart';
 import '../ui/features/onboarding/onboarding_screen.dart';
@@ -13,6 +14,7 @@ import '../ui/features/rules/rules_hub_screen.dart';
 import '../ui/features/splash/launch_splash_screen.dart';
 import '../ui/features/stay_detail/stay_detail_screen.dart';
 import '../ui/features/transit/transit_screen.dart';
+import '../ui/features/trip_setup/trip_setup_screen.dart';
 import '../ui/features/wallet_kurs/wallet_kurs_screen.dart';
 
 CustomTransitionPage<void> _fadeSlidePage({
@@ -128,6 +130,25 @@ GoRouter buildAppRouter(
           state: state,
           beginOffset: const Offset(0, 0.06),
           child: RulesHubScreen(appState: appState),
+        ),
+      ),
+      GoRoute(
+        path: '/trip-setup',
+        pageBuilder: (context, state) => _fadeSlidePage(
+          state: state,
+          beginOffset: const Offset(0, 0.05),
+          child: TripSetupScreen(appState: appState),
+        ),
+      ),
+      GoRoute(
+        path: '/flights',
+        pageBuilder: (context, state) => _fadeSlidePage(
+          state: state,
+          beginOffset: const Offset(0, 0.05),
+          child: FlightsScreen(
+            appState: appState,
+            initialTab: state.uri.queryParameters['tab'] == 'tickets' ? 1 : 0,
+          ),
         ),
       ),
       GoRoute(

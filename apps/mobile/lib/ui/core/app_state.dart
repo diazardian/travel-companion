@@ -4,9 +4,10 @@ import '../../data/repositories/travel_repository.dart';
 import '../../data/services/api_client.dart';
 import '../../data/services/google_auth_service.dart';
 import '../../data/services/location_service.dart';
+import '../../data/services/voice_service.dart';
 import '../../domain/models/companion_models.dart';
-import '../../domain/models/finance_models.dart';
 import '../../domain/models/discovery_models.dart';
+import '../../domain/models/finance_models.dart';
 import '../../domain/models/local_rule.dart';
 import '../../domain/models/transit_models.dart';
 import '../../domain/models/traveler_profile.dart';
@@ -17,29 +18,57 @@ class NitikaraAppState extends ChangeNotifier {
     required this._repository,
     LocationService? locationService,
     GoogleAuthService? googleAuthService,
+    VoiceService? voiceService,
   })  : _locationService = locationService ?? LocationService(),
-        _googleAuthService = googleAuthService ?? GoogleAuthService();
+        _googleAuthService = googleAuthService ?? GoogleAuthService(),
+        voiceService = voiceService ?? VoiceService();
 
   final TravelRepository _repository;
   final LocationService _locationService;
   final GoogleAuthService _googleAuthService;
+  final VoiceService voiceService;
+
+  static const int staysPageSize = 6;
+  static const int activitiesPageSize = 6;
 
   bool isInitialized = false;
   bool isIntroSeen = false;
   bool isCalibrated = false;
   bool isBusy = false;
+  bool isLoadingContext = false;
+  bool isLoadingMoreStays = false;
+  bool isLoadingActivities = false;
+  bool isLoadingMoreActivities = false;
+  bool isLoadingRates = false;
+  bool isLoadingTransit = false;
+  bool isLoadingCompanion = false;
+  bool isSavingTrip = false;
+
   bool showExploreMap = false;
   bool launchSplashDone = false;
   bool isUsingDeviceGps = false;
+  bool isDarkMode = false;
   GpsReadStatus gpsStatus = GpsReadStatus.unavailable;
 
   String? authError;
   String? transitError;
   String? companionError;
+  String? activitiesError;
   String stayQuery = '';
   String stayTypeFilter = 'all';
   double? minPriceLocal;
   double? maxPriceLocal;
+
+  // Smart cache keys so we ONLY load data when not already loaded!
+  String? _loadedContextKey;
+  String? _loadedMultiRatesKey;
+  String? _loadedActivitiesKey;
+  bool _hasCompletedStartupSync = false;
+
+  // Lazy load pagination windows
+  int _visibleStaysLimit = staysPageSize;
+  int _activitiesOffset = 0;
+  bool _hasMoreActivitiesFromServer = false;
 
   TravelerProfile profile = TravelerProfile.guestDefault();
   double currentLat = -6.2088;
@@ -54,9 +83,13 @@ class NitikaraAppState extends ChangeNotifier {
     startDate: DateTime.now(),
     endDate: DateTime.now().add(const Duration(days: 5)),
     totalBudgetHome: 12000000,
+    mode: 'planning',
+    travelersCount: 1,
   );
 
   StayAnchor? primaryStay;
+  List<ItineraryItem> itinerary = [];
+  List<TripBooking> bookings = [];
 
   GeoRulesCheckResult rulesCheck = const GeoRulesCheckResult(
     detectedCountryCode: 'ID',
@@ -68,24 +101,34 @@ class NitikaraAppState extends ChangeNotifier {
   );
 
   List<BudgetStay> stays = [];
+  List<NearbyActivity> activities = [];
   List<LivePlaceSuggestion> nearbyStations = [];
   Set<String> savedStayIds = {};
   List<String> downloadedPacks = [];
 
   LiveCurrencyRate liveRate = const LiveCurrencyRate(
-    base: 'IDR',
+    base: 'USD',
     target: 'IDR',
-    rate: 1,
+    rate: 16200,
     provider: 'loading',
     fetchedAt: '',
   );
+  MultiCurrencyRates? multiRates;
 
   List<TravelExpense> expenses = [];
   BudgetSummary? _serverBudgetSummary;
   TransitGuide? transitGuide;
+  ({String name, double lat, double lng})? pendingTransitTarget;
   List<CompanionMessage> chatMessages = [];
 
   bool get isAuthenticated => _repository.isAuthenticated;
+  bool get isTravelMode => activeTrip.isTravelMode;
+  ThemeMode get themeMode => isDarkMode ? ThemeMode.dark : ThemeMode.light;
+
+  List<TripBooking> get flightBookings =>
+      bookings.where((b) => b.isFlight).toList();
+  List<TripBooking> get hotelBookings =>
+      bookings.where((b) => b.isHotel).toList();
 
   List<BudgetStay> get filteredStays {
     final normalizedQuery = stayQuery.trim().toLowerCase();
@@ -112,6 +155,26 @@ class NitikaraAppState extends ChangeNotifier {
     }).toList();
   }
 
+  /// Lazy-loaded slice of stays shown in Explore feed.
+  List<BudgetStay> get visibleStays {
+    final all = filteredStays;
+    if (all.length <= _visibleStaysLimit) return all;
+    return all.sublist(0, _visibleStaysLimit);
+  }
+
+  bool get hasMoreStays => filteredStays.length > _visibleStaysLimit;
+  bool get hasMoreActivities => _hasMoreActivitiesFromServer;
+
+  Future<void> loadMoreStays() async {
+    if (!hasMoreStays || isLoadingMoreStays) return;
+    isLoadingMoreStays = true;
+    notifyListeners();
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    _visibleStaysLimit += staysPageSize;
+    isLoadingMoreStays = false;
+    notifyListeners();
+  }
+
   void setStaySearchFilters({
     String? query,
     String? stayType,
@@ -128,6 +191,7 @@ class NitikaraAppState extends ChangeNotifier {
       if (minPrice != null) minPriceLocal = minPrice;
       if (maxPrice != null) maxPriceLocal = maxPrice;
     }
+    _visibleStaysLimit = staysPageSize;
     notifyListeners();
   }
 
@@ -141,6 +205,19 @@ class NitikaraAppState extends ChangeNotifier {
   void markLaunchSplashDone() {
     if (launchSplashDone) return;
     launchSplashDone = true;
+    notifyListeners();
+  }
+
+  Future<void> setDarkMode(bool dark) async {
+    if (isDarkMode == dark) return;
+    isDarkMode = dark;
+    await _repository.saveDarkMode(dark);
+    notifyListeners();
+  }
+
+  Future<void> setVoiceAutoSpeak(bool enabled) async {
+    voiceService.setAutoSpeak(enabled);
+    await _repository.saveAutoSpeak(enabled);
     notifyListeners();
   }
 
@@ -166,9 +243,14 @@ class NitikaraAppState extends ChangeNotifier {
     final session = await _repository.loadSession(fetchRemoteProfile: false);
     isIntroSeen = session.introSeen;
     isCalibrated = session.calibrated;
+    isDarkMode = session.isDarkMode;
+    voiceService.setAutoSpeak(session.autoSpeak);
     profile = session.profile;
     currentLat = profile.homeLat;
     currentLng = profile.homeLng;
+    itinerary = session.localItinerary;
+    bookings = session.localBookings;
+    activeTrip = activeTrip.copyWith(mode: session.travelMode);
     savedStayIds = await _repository.getSavedStayIds();
     downloadedPacks = await _repository.getDownloadedCountryPacks();
     expenses = await _repository.getLocalExpenses(
@@ -178,9 +260,11 @@ class NitikaraAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Async live GPS, profile sync, rules, OpenStreetMap stays, and FX hydration.
-  Future<void> refreshLiveStartupData() async {
+  /// Async live GPS, profile sync, rules, stays, and FX hydration (runs ONCE unless forced).
+  Future<void> refreshLiveStartupData({bool forceRefresh = false}) async {
+    if (_hasCompletedStartupSync && !forceRefresh) return;
     isBusy = true;
+    isLoadingContext = true;
     notifyListeners();
     try {
       final profileFuture = _repository.fetchRemoteProfileOrKeep(profile);
@@ -204,9 +288,11 @@ class NitikaraAppState extends ChangeNotifier {
       if (isAuthenticated) {
         await _syncTripAndFinance();
       }
-      await refreshDestinationContext();
+      await refreshDestinationContext(forceRefresh: forceRefresh);
+      _hasCompletedStartupSync = true;
     } finally {
       isBusy = false;
+      isLoadingContext = false;
       notifyListeners();
     }
   }
@@ -228,7 +314,7 @@ class NitikaraAppState extends ChangeNotifier {
       );
       isIntroSeen = true;
       await _syncTripAndFinance();
-      await refreshDestinationContext();
+      await refreshDestinationContext(forceRefresh: true);
       return true;
     } catch (err) {
       authError = _friendlyError(err);
@@ -247,10 +333,13 @@ class NitikaraAppState extends ChangeNotifier {
     isBusy = true;
     notifyListeners();
     try {
-      profile = await _repository.loginWithEmail(email: email, password: password);
+      profile = await _repository.loginWithEmail(
+        email: email,
+        password: password,
+      );
       isIntroSeen = true;
       await _syncTripAndFinance();
-      await refreshDestinationContext();
+      await refreshDestinationContext(forceRefresh: true);
       return true;
     } catch (err) {
       authError = _friendlyError(err);
@@ -278,7 +367,7 @@ class NitikaraAppState extends ChangeNotifier {
       );
       isIntroSeen = true;
       await _syncTripAndFinance();
-      await refreshDestinationContext();
+      await refreshDestinationContext(forceRefresh: true);
       return true;
     } catch (err) {
       authError = _friendlyError(err);
@@ -290,6 +379,7 @@ class NitikaraAppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await voiceService.stopSpeaking();
     await _repository.logout(_googleAuthService);
     profile = TravelerProfile.guestDefault().copyWith(
       homeCountryCode: profile.homeCountryCode,
@@ -299,12 +389,15 @@ class NitikaraAppState extends ChangeNotifier {
       homeCurrency: profile.homeCurrency,
       preferredLang: profile.preferredLang,
     );
-    _nearbyActivities = null;
-    _nearbyActivitiesQuery = null;
+    _loadedContextKey = null;
+    _loadedActivitiesKey = null;
+    _loadedMultiRatesKey = null;
+    _hasCompletedStartupSync = false;
     hotelRateSearch = null;
     primaryStay = null;
     transitGuide = null;
     chatMessages = [];
+    activities = [];
     _serverBudgetSummary = null;
     showExploreMap = false;
     stayQuery = '';
@@ -320,13 +413,17 @@ class NitikaraAppState extends ChangeNotifier {
       final detectedCity = rulesCheck.detectedCity;
       final fallbackForSync = TravelTrip(
         id: activeTrip.id,
-        title: 'Perjalanan $detectedCity',
+        title: profile.preferredLang == 'en'
+            ? '$detectedCity Trip'
+            : 'Perjalanan $detectedCity',
         destinationCountryCode: detectedCountry,
         destinationCity: detectedCity,
         localCurrency: rulesCheck.detectedCurrency,
         startDate: activeTrip.startDate,
         endDate: activeTrip.endDate,
         totalBudgetHome: activeTrip.totalBudgetHome,
+        mode: activeTrip.mode,
+        travelersCount: activeTrip.travelersCount,
       );
 
       final synced = await _repository.syncActiveTripAndFinance(
@@ -355,10 +452,16 @@ class NitikaraAppState extends ChangeNotifier {
         if (synced.chatHistory.isNotEmpty) {
           chatMessages = synced.chatHistory;
         }
+        if (synced.itinerary.isNotEmpty) {
+          itinerary = synced.itinerary;
+          await _repository.saveLocalItinerary(itinerary);
+        }
+        if (synced.bookings.isNotEmpty) {
+          bookings = synced.bookings;
+          await _repository.saveLocalBookings(bookings);
+        }
       }
-    } catch (_) {
-      // Keep local state resilient when network temporarily drops.
-    }
+    } catch (_) {}
   }
 
   Future<void> completeCalibration({
@@ -369,40 +472,243 @@ class NitikaraAppState extends ChangeNotifier {
     required String homeCurrency,
     required String preferredLang,
   }) async {
-    final gps = await _locationService.readDeviceGps();
-    gpsStatus = gps.status;
-
-    profile = profile.copyWith(
-      homeCountryCode: homeCountryCode,
-      homeCity: homeCity,
-      homeLat: homeLat ?? profile.homeLat,
-      homeLng: homeLng ?? profile.homeLng,
-      homeCurrency: homeCurrency,
-      preferredLang: preferredLang,
-    );
-    isIntroSeen = true;
-    isCalibrated = true;
-    await _repository.saveOnboardingPreferences(profile);
-
-    if (gps.hasCoordinates) {
-      currentLat = gps.lat!;
-      currentLng = gps.lng!;
-      isUsingDeviceGps = true;
-    } else {
-      currentLat = profile.homeLat;
-      currentLng = profile.homeLng;
-      isUsingDeviceGps = false;
-    }
-
-    await refreshDestinationContext();
+    isSavingTrip = true;
     notifyListeners();
+    try {
+      final gps = await _locationService.readDeviceGps();
+      gpsStatus = gps.status;
+
+      profile = profile.copyWith(
+        homeCountryCode: homeCountryCode,
+        homeCity: homeCity,
+        homeLat: homeLat ?? profile.homeLat,
+        homeLng: homeLng ?? profile.homeLng,
+        homeCurrency: homeCurrency,
+        preferredLang: preferredLang,
+      );
+      isIntroSeen = true;
+      isCalibrated = true;
+      await _repository.saveOnboardingPreferences(profile);
+
+      if (gps.hasCoordinates) {
+        currentLat = gps.lat!;
+        currentLng = gps.lng!;
+        isUsingDeviceGps = true;
+      } else {
+        currentLat = profile.homeLat;
+        currentLng = profile.homeLng;
+        isUsingDeviceGps = false;
+      }
+
+      await refreshDestinationContext(forceRefresh: true);
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateProfile({
+    String? fullName,
+    String? homeCountryCode,
+    String? homeCity,
+    double? homeLat,
+    double? homeLng,
+    String? homeCurrency,
+  }) async {
+    isSavingTrip = true;
+    notifyListeners();
+    try {
+      final currencyChanged =
+          homeCurrency != null && homeCurrency != profile.homeCurrency;
+      profile = profile.copyWith(
+        fullName: fullName,
+        homeCountryCode: homeCountryCode,
+        homeCity: homeCity,
+        homeLat: homeLat,
+        homeLng: homeLng,
+        homeCurrency: homeCurrency,
+      );
+      await _repository.saveOnboardingPreferences(profile);
+      if (currencyChanged) {
+        _loadedContextKey = null;
+        _loadedMultiRatesKey = null;
+        await refreshDestinationContext(forceRefresh: true);
+      }
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
   }
 
   Future<void> updateLanguage(String lang) async {
+    if (profile.preferredLang == lang) return;
     profile = profile.copyWith(preferredLang: lang);
     await _repository.saveOnboardingPreferences(profile);
     notifyListeners();
   }
+
+  // --- Travel Mode, Trip Editing, Itinerary & Bookings ---
+
+  Future<void> setTravelMode(String mode) async {
+    if (activeTrip.mode == mode) return;
+    activeTrip = activeTrip.copyWith(mode: mode);
+    await _repository.saveTravelMode(mode);
+    notifyListeners();
+    await _repository.updateTripOnServer(activeTrip);
+  }
+
+  Future<void> updateActiveTrip({
+    String? title,
+    String? destinationCity,
+    String? destinationCountryCode,
+    String? localCurrency,
+    DateTime? startDate,
+    DateTime? endDate,
+    double? totalBudgetHome,
+    int? travelersCount,
+  }) async {
+    isSavingTrip = true;
+    notifyListeners();
+    try {
+      activeTrip = activeTrip.copyWith(
+        title: title,
+        destinationCity: destinationCity,
+        destinationCountryCode: destinationCountryCode,
+        localCurrency: localCurrency,
+        startDate: startDate,
+        endDate: endDate,
+        totalBudgetHome: totalBudgetHome,
+        travelersCount: travelersCount,
+      );
+      final updated = await _repository.updateTripOnServer(activeTrip);
+      if (updated != null) activeTrip = updated;
+      _serverBudgetSummary =
+          await _repository.fetchServerBudgetSummary(activeTrip.id);
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<int> importItinerary({
+    required String format,
+    required String content,
+    bool replaceExisting = false,
+  }) async {
+    isSavingTrip = true;
+    notifyListeners();
+    try {
+      final imported = await _repository.importItinerary(
+        tripId: activeTrip.id,
+        format: format,
+        content: content,
+        currencyLocal: liveRate.base,
+        replaceExisting: replaceExisting,
+      );
+      if (replaceExisting) {
+        itinerary = imported;
+      } else {
+        itinerary = [...itinerary, ...imported];
+      }
+      itinerary.sort((a, b) {
+        final d = a.dayNumber.compareTo(b.dayNumber);
+        return d != 0 ? d : a.startTime.compareTo(b.startTime);
+      });
+      await _repository.saveLocalItinerary(itinerary);
+      return imported.length;
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> addItineraryItems(List<ItineraryItem> newItems) async {
+    if (newItems.isEmpty) return;
+    isSavingTrip = true;
+    notifyListeners();
+    try {
+      final savedList = <ItineraryItem>[];
+      for (final item in newItems) {
+        final saved = await _repository.addItineraryItem(activeTrip.id, item);
+        savedList.add(saved);
+      }
+      itinerary = [...itinerary, ...savedList]..sort((a, b) {
+          final d = a.dayNumber.compareTo(b.dayNumber);
+          return d != 0 ? d : a.startTime.compareTo(b.startTime);
+        });
+      await _repository.saveLocalItinerary(itinerary);
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleItineraryDone(String itemId) async {
+    final idx = itinerary.indexWhere((i) => i.id == itemId);
+    if (idx < 0) return;
+    final nextDone = !itinerary[idx].isCompleted;
+    itinerary = [
+      for (final item in itinerary)
+        if (item.id == itemId) item.copyWith(isCompleted: nextDone) else item,
+    ];
+    notifyListeners();
+    await _repository.saveLocalItinerary(itinerary);
+    await _repository.toggleItineraryCompleted(activeTrip.id, itemId, nextDone);
+  }
+
+  Future<void> deleteItineraryItem(String itemId) async {
+    itinerary = itinerary.where((i) => i.id != itemId).toList();
+    notifyListeners();
+    await _repository.saveLocalItinerary(itinerary);
+    await _repository.deleteItineraryItem(activeTrip.id, itemId);
+  }
+
+  Future<Map<String, dynamic>> parseBookingDocument({
+    required String bookingType,
+    required String rawText,
+  }) =>
+      _repository.parseBookingText(
+        tripId: activeTrip.id,
+        bookingType: bookingType,
+        rawText: rawText,
+      );
+
+  Future<void> addTripBooking(TripBooking booking) async {
+    isSavingTrip = true;
+    notifyListeners();
+    try {
+      final result = await _repository.addBooking(activeTrip.id, booking);
+      bookings = [result.booking, ...bookings];
+      await _repository.saveLocalBookings(bookings);
+      if (result.primaryStay != null) {
+        primaryStay = result.primaryStay;
+      } else if (booking.isHotel && booking.isAnchor) {
+        primaryStay = StayAnchor(
+          id: booking.id,
+          tripId: activeTrip.id,
+          name: booking.title,
+          address: booking.address ?? rulesCheck.detectedCity,
+          stayType: 'hotel',
+          nightlyPriceLocal: booking.priceLocal,
+          currencyLocal: booking.currencyLocal,
+          lat: booking.lat ?? currentLat,
+          lng: booking.lng ?? currentLng,
+        );
+      }
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteTripBooking(String bookingId) async {
+    bookings = bookings.where((b) => b.id != bookingId).toList();
+    notifyListeners();
+    await _repository.saveLocalBookings(bookings);
+    await _repository.deleteBooking(activeTrip.id, bookingId);
+  }
+
+  // --- Location & Smart Context Caching ---
 
   Future<void> switchLocation(
     double lat,
@@ -415,11 +721,13 @@ class NitikaraAppState extends ChangeNotifier {
     transitGuide = null;
     transitError = null;
     isBusy = true;
+    isLoadingContext = true;
     notifyListeners();
     try {
-      await refreshDestinationContext();
+      await refreshDestinationContext(forceRefresh: true);
     } finally {
       isBusy = false;
+      isLoadingContext = false;
       notifyListeners();
     }
   }
@@ -445,7 +753,9 @@ class NitikaraAppState extends ChangeNotifier {
   Future<List<DestinationSuggestion>> suggestDestinations(String query) =>
       _repository.suggestDestinations(query);
 
-  Future<void> selectSuggestedDestination(DestinationSuggestion suggestion) async {
+  Future<void> selectSuggestedDestination(
+    DestinationSuggestion suggestion,
+  ) async {
     await selectDestination(await _repository.resolveDestination(suggestion));
   }
 
@@ -453,132 +763,284 @@ class NitikaraAppState extends ChangeNotifier {
   double get discoveryLng => primaryStay?.lng ?? currentLng;
   String get discoveryCity {
     final address = primaryStay?.address;
-    if (address != null && address.contains(',')) return address.split(',').last.trim();
-    return primaryStay == null ? rulesCheck.detectedCity : activeTrip.destinationCity;
+    if (address != null && address.contains(',')) {
+      return address.split(',').last.trim();
+    }
+    return primaryStay == null
+        ? rulesCheck.detectedCity
+        : activeTrip.destinationCity;
   }
 
   HotelRateSearch? hotelRateSearch;
   int _destinationRefresh = 0;
 
+  String _computeContextKey() =>
+      '${currentLat.toStringAsFixed(3)}_${currentLng.toStringAsFixed(3)}_${primaryStay?.id ?? ''}_${profile.homeCurrency}_${hotelRateSearch?.checkin ?? ''}_${hotelRateSearch?.checkout ?? ''}_${hotelRateSearch?.adults ?? 0}';
+
   Future<void> searchHotelRates(HotelRateSearch search) async {
     hotelRateSearch = search;
     isBusy = true;
+    isLoadingContext = true;
     notifyListeners();
     try {
-      await refreshDestinationContext();
+      await refreshDestinationContext(forceRefresh: true);
     } finally {
       isBusy = false;
+      isLoadingContext = false;
       notifyListeners();
     }
   }
 
-  Future<List<NearbyActivity>>? _nearbyActivities;
-  Object? _nearbyActivitiesQuery;
-
-  Future<List<NearbyActivity>> loadNearbyActivities({bool retry = false}) {
-    if (!nuiteeExperiencesEnabled) return Future.value(const []);
-    final today = DateUtils.dateOnly(DateTime.now());
-    final from = activeTrip.startDate.isBefore(today) ? today : activeTrip.startDate;
-    final useDates = !activeTrip.id.startsWith('trip-active-') && !activeTrip.endDate.isBefore(from);
-    final query = (
-      lat: discoveryLat, lng: discoveryLng,
-      language: profile.preferredLang == 'id' ? 'id' : 'en',
-      currency: profile.homeCurrency,
-      from: useDates ? travelDate(from) : null,
-      to: useDates ? travelDate(activeTrip.endDate) : null,
-    );
-
-    if (retry || query != _nearbyActivitiesQuery) {
-      _nearbyActivitiesQuery = query;
-      _nearbyActivities = _repository.fetchActivities(
-        lat: query.lat, lng: query.lng, language: query.language,
-        currency: query.currency, from: query.from, to: query.to,
-      );
+  /// Lazy-load nearby attractions ONLY when not yet loaded for current destination.
+  Future<void> ensureActivitiesLoaded({bool forceRefresh = false}) async {
+    final key =
+        '${discoveryLat.toStringAsFixed(3)}_${discoveryLng.toStringAsFixed(3)}_${profile.preferredLang}_${profile.homeCurrency}';
+    if (!forceRefresh && _loadedActivitiesKey == key && activities.isNotEmpty) {
+      return;
     }
-    return _nearbyActivities!;
+    if (isLoadingActivities) return;
+    isLoadingActivities = true;
+    activitiesError = null;
+    _activitiesOffset = 0;
+    notifyListeners();
+    try {
+      final today = DateUtils.dateOnly(DateTime.now());
+      final from = activeTrip.startDate.isBefore(today)
+          ? today
+          : activeTrip.startDate;
+      final useDates = !activeTrip.id.startsWith('trip-active-') &&
+          !activeTrip.endDate.isBefore(from);
+      final res = await _repository.fetchActivities(
+        lat: discoveryLat,
+        lng: discoveryLng,
+        language: profile.preferredLang == 'en' ? 'en' : 'id',
+        currency: profile.homeCurrency,
+        from: useDates ? travelDate(from) : null,
+        to: useDates ? travelDate(activeTrip.endDate) : null,
+        offset: 0,
+        limit: activitiesPageSize,
+      );
+      activities = res.items;
+      _hasMoreActivitiesFromServer = res.hasMore;
+      _activitiesOffset = res.items.length;
+      _loadedActivitiesKey = key;
+    } catch (err) {
+      activitiesError = _friendlyError(err);
+    } finally {
+      isLoadingActivities = false;
+      notifyListeners();
+    }
   }
 
-  Future<List<DiscoveryAirport>> searchAirports(String query, {required bool nearAnchor}) =>
-      _repository.fetchAirports(query,
-        lat: nearAnchor ? discoveryLat : null, lng: nearAnchor ? discoveryLng : null);
+  Future<void> loadMoreActivities() async {
+    if (!_hasMoreActivitiesFromServer || isLoadingMoreActivities) return;
+    isLoadingMoreActivities = true;
+    notifyListeners();
+    try {
+      final res = await _repository.fetchActivities(
+        lat: discoveryLat,
+        lng: discoveryLng,
+        language: profile.preferredLang == 'en' ? 'en' : 'id',
+        currency: profile.homeCurrency,
+        offset: _activitiesOffset,
+        limit: activitiesPageSize,
+      );
+      activities = [...activities, ...res.items];
+      _hasMoreActivitiesFromServer = res.hasMore;
+      _activitiesOffset = activities.length;
+    } finally {
+      isLoadingMoreActivities = false;
+      notifyListeners();
+    }
+  }
 
-  Future<List<FlightOption>> searchFlights(DiscoveryAirport origin, DiscoveryAirport destination,
-      DateTime date, int adults) =>
-      _repository.fetchFlights(origin: origin.code, destination: destination.code,
-        date: travelDate(date), adults: adults, currency: profile.homeCurrency);
+  Future<List<DiscoveryAirport>> searchAirports(
+    String query, {
+    required bool nearAnchor,
+  }) =>
+      _repository.fetchAirports(
+        query,
+        lat: nearAnchor ? discoveryLat : null,
+        lng: nearAnchor ? discoveryLng : null,
+      );
 
-  Future<void> refreshDestinationContext() async {
+  Future<List<FlightOption>> searchFlights(
+    DiscoveryAirport origin,
+    DiscoveryAirport destination,
+    DateTime date,
+    int adults,
+  ) =>
+      _repository.fetchFlights(
+        origin: origin.code,
+        destination: destination.code,
+        date: travelDate(date),
+        adults: adults,
+        currency: profile.homeCurrency,
+      );
+
+  /// Only fetches destination context when coordinates/filters changed OR forceRefresh is true.
+  Future<void> ensureDestinationContextLoaded() async {
+    final key = _computeContextKey();
+    if (_loadedContextKey == key && stays.isNotEmpty) return;
+    await refreshDestinationContext(forceRefresh: false);
+  }
+
+  Future<void> refreshDestinationContext({bool forceRefresh = true}) async {
+    final key = _computeContextKey();
+    if (!forceRefresh && _loadedContextKey == key && stays.isNotEmpty) {
+      return;
+    }
     final request = ++_destinationRefresh;
-    final result = await _repository.checkGeoRules(
-      lat: currentLat,
-      lng: currentLng,
-      profile: profile,
-    );
-    if (request != _destinationRefresh) return;
-    rulesCheck = result;
-
-    final [staysResult, rateResult, stationsResult] = await Future.wait([
-      _repository.fetchBudgetStays(
-        countryCode: result.detectedCountryCode,
-        city: discoveryCity,
-        rateSearch: hotelRateSearch,
-        guestNationality: profile.homeCountryCode,
+    isLoadingContext = true;
+    notifyListeners();
+    try {
+      final result = await _repository.checkGeoRules(
         lat: currentLat,
         lng: currentLng,
-        anchorLat: primaryStay?.lat,
-        anchorLng: primaryStay?.lng,
-        homeCurrency: profile.homeCurrency,
-      ),
-      _repository.fetchLiveRate(
-        baseCurrency: result.detectedCurrency,
-        targetCurrency: profile.homeCurrency,
-      ),
-      _repository.findNearbyTransitStations(currentLat, currentLng),
-    ]);
+        profile: profile,
+      );
+      if (request != _destinationRefresh) return;
+      rulesCheck = result;
 
-    if (request != _destinationRefresh) return;
-    stays = staysResult as List<BudgetStay>;
-    liveRate = rateResult as LiveCurrencyRate;
-    nearbyStations = stationsResult as List<LivePlaceSuggestion>;
-    notifyListeners();
+      // Pick sensible FX base: destination currency if different from home, else USD (never force JPY!).
+      final fxBase = result.detectedCurrency == profile.homeCurrency
+          ? (profile.homeCurrency == 'USD' ? 'EUR' : 'USD')
+          : result.detectedCurrency;
+
+      final [staysResult, rateResult, stationsResult] = await Future.wait([
+        _repository.fetchBudgetStays(
+          countryCode: result.detectedCountryCode,
+          city: discoveryCity,
+          rateSearch: hotelRateSearch,
+          guestNationality: profile.homeCountryCode,
+          lat: currentLat,
+          lng: currentLng,
+          anchorLat: primaryStay?.lat,
+          anchorLng: primaryStay?.lng,
+          homeCurrency: profile.homeCurrency,
+        ),
+        _repository.fetchLiveRate(
+          baseCurrency: fxBase,
+          targetCurrency: profile.homeCurrency,
+          forceRefresh: forceRefresh,
+        ),
+        _repository.findNearbyTransitStations(currentLat, currentLng),
+      ]);
+
+      if (request != _destinationRefresh) return;
+      stays = staysResult as List<BudgetStay>;
+      _visibleStaysLimit = staysPageSize;
+      liveRate = rateResult as LiveCurrencyRate;
+      nearbyStations = stationsResult as List<LivePlaceSuggestion>;
+      _loadedContextKey = key;
+    } finally {
+      if (request == _destinationRefresh) {
+        isLoadingContext = false;
+        notifyListeners();
+      }
+    }
   }
 
-  Future<void> fetchLiveRateForBase(String baseCurrency) async {
+  // --- Live Multi-Currency Converter (Free APIs, Any Pair, Smart Cached) ---
+
+  Future<void> ensureMultiRatesLoaded({bool forceRefresh = false}) async {
+    final key = liveRate.base;
+    if (!forceRefresh && _loadedMultiRatesKey == key && multiRates != null) {
+      return;
+    }
+    if (isLoadingRates) return;
+    isLoadingRates = true;
+    notifyListeners();
+    try {
+      final res = await _repository.fetchMultiRates(
+        baseCurrency: key,
+        forceRefresh: forceRefresh,
+      );
+      if (res != null) {
+        multiRates = res;
+        _loadedMultiRatesKey = key;
+      }
+    } finally {
+      isLoadingRates = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> fetchLiveRatePair({
+    required String baseCurrency,
+    required String targetCurrency,
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        liveRate.base == baseCurrency.toUpperCase() &&
+        liveRate.target == targetCurrency.toUpperCase() &&
+        liveRate.rate > 0 &&
+        liveRate.provider != 'loading') {
+      return;
+    }
+    isLoadingRates = true;
     isBusy = true;
     notifyListeners();
     try {
       liveRate = await _repository.fetchLiveRate(
         baseCurrency: baseCurrency,
-        targetCurrency: profile.homeCurrency,
+        targetCurrency: targetCurrency,
+        forceRefresh: forceRefresh,
       );
+      final multi = await _repository.fetchMultiRates(
+        baseCurrency: liveRate.base,
+        forceRefresh: forceRefresh,
+      );
+      if (multi != null) {
+        multiRates = multi;
+        _loadedMultiRatesKey = liveRate.base;
+      }
     } finally {
+      isLoadingRates = false;
       isBusy = false;
       notifyListeners();
     }
   }
 
+  Future<void> fetchLiveRateForBase(String baseCurrency) => fetchLiveRatePair(
+        baseCurrency: baseCurrency,
+        targetCurrency: liveRate.target,
+      );
+
+  Future<void> swapCurrencyPair() => fetchLiveRatePair(
+        baseCurrency: liveRate.target,
+        targetCurrency: liveRate.base,
+      );
+
   Future<void> setStayAnchor(BudgetStay stay) async {
-    final serverAnchor = await _repository.setStayAnchorOnServer(
-      tripId: activeTrip.id,
-      stay: stay,
-    );
-    primaryStay = serverAnchor ??
-        StayAnchor(
-          id: stay.id,
-          tripId: activeTrip.id,
-          name: stay.name,
-          address: '${stay.neighborhood}, ${stay.city}',
-          stayType: stay.stayType,
-          nightlyPriceLocal: stay.nightlyPriceLocal,
-          currencyLocal: stay.currencyLocal,
-          lat: stay.lat,
-          lng: stay.lng,
-        );
-    currentLat = stay.lat;
-    currentLng = stay.lng;
-    isUsingDeviceGps = false;
-    await refreshDestinationContext();
+    isSavingTrip = true;
     notifyListeners();
+    try {
+      final serverAnchor = await _repository.setStayAnchorOnServer(
+        tripId: activeTrip.id,
+        stay: stay,
+      );
+      primaryStay = serverAnchor ??
+          StayAnchor(
+            id: stay.id,
+            tripId: activeTrip.id,
+            name: stay.name,
+            address: '${stay.neighborhood}, ${stay.city}',
+            stayType: stay.stayType,
+            nightlyPriceLocal: stay.nightlyPriceLocal,
+            currencyLocal: stay.currencyLocal,
+            lat: stay.lat,
+            lng: stay.lng,
+          );
+      currentLat = stay.lat;
+      currentLng = stay.lng;
+      isUsingDeviceGps = false;
+      _loadedActivitiesKey = null;
+      await refreshDestinationContext(forceRefresh: true);
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
   }
 
   Future<void> toggleFavoriteStay(String stayId) async {
@@ -591,30 +1053,53 @@ class NitikaraAppState extends ChangeNotifier {
     await _repository.toggleSavedStay(stayId);
   }
 
+  void queueTransitDestination({
+    required String name,
+    required double lat,
+    required double lng,
+  }) {
+    pendingTransitTarget = (name: name, lat: lat, lng: lng);
+    notifyListeners();
+  }
+
   Future<void> decodeTransit({
     required double destLat,
     required double destLng,
     required String destName,
     String preference = 'fewest_transfers',
+    bool useLiveGpsOrigin = false,
   }) async {
     transitError = null;
     isBusy = true;
+    isLoadingTransit = true;
     notifyListeners();
     try {
+      final originLat = useLiveGpsOrigin
+          ? currentLat
+          : (primaryStay?.lat ?? currentLat);
+      final originLng = useLiveGpsOrigin
+          ? currentLng
+          : (primaryStay?.lng ?? currentLng);
+      final originName = useLiveGpsOrigin
+          ? rulesCheck.detectedCity
+          : (primaryStay?.name ?? rulesCheck.detectedCity);
+
       transitGuide = await _repository.decodeTransit(
-        originLat: primaryStay?.lat ?? currentLat,
-        originLng: primaryStay?.lng ?? currentLng,
-        originName: primaryStay?.name ?? rulesCheck.detectedCity,
+        originLat: originLat,
+        originLng: originLng,
+        originName: originName,
         destLat: destLat,
         destLng: destLng,
         destName: destName,
         homeCurrency: profile.homeCurrency,
         preference: preference,
+        lang: profile.preferredLang == 'en' ? 'en' : 'id',
       );
     } catch (err) {
       transitError = _friendlyError(err);
     } finally {
       isBusy = false;
+      isLoadingTransit = false;
       notifyListeners();
     }
   }
@@ -623,20 +1108,76 @@ class NitikaraAppState extends ChangeNotifier {
     required String category,
     required String title,
     required double amountLocal,
+    String? currencyOverride,
   }) async {
-    final effectiveRate = liveRate.rate > 0 ? liveRate.rate : 1.0;
-    final created = await _repository.logExpense(
-      tripId: activeTrip.id,
-      category: category,
-      title: title,
-      amountLocal: amountLocal,
-      currencyLocal: liveRate.base,
-      exchangeRateToHome: effectiveRate,
-    );
-    expenses = [created, ...expenses];
+    isSavingTrip = true;
+    notifyListeners();
+    try {
+      final currency = (currencyOverride ?? liveRate.base).toUpperCase();
+      var effectiveRate = liveRate.rate > 0 ? liveRate.rate : 1.0;
+      if (currency == profile.homeCurrency) {
+        effectiveRate = 1.0;
+      } else if (currency != liveRate.base) {
+        final fx = await _repository.fetchLiveRate(
+          baseCurrency: currency,
+          targetCurrency: profile.homeCurrency,
+        );
+        if (fx.rate > 0) effectiveRate = fx.rate;
+      }
+
+      final created = await _repository.logExpense(
+        tripId: activeTrip.id,
+        category: category,
+        title: title,
+        amountLocal: amountLocal,
+        currencyLocal: currency,
+        exchangeRateToHome: effectiveRate,
+      );
+      expenses = [created, ...expenses];
+      _serverBudgetSummary =
+          await _repository.fetchServerBudgetSummary(activeTrip.id);
+    } finally {
+      isSavingTrip = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteExpense(String expenseId) async {
+    expenses = expenses.where((e) => e.id != expenseId).toList();
+    notifyListeners();
+    await _repository.deleteExpense(expenseId);
     _serverBudgetSummary =
         await _repository.fetchServerBudgetSummary(activeTrip.id);
     notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> buildKoinuExportPreview() async {
+    final server = await _repository.fetchKoinuExportPreview(activeTrip.id);
+    if (server != null) return server;
+    final summary = computeBudgetSummary();
+    return {
+      'schemaVersion': '1.0',
+      'sourceApp': 'nitikara',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'tripId': activeTrip.id,
+      'tripTitle': activeTrip.title,
+      'homeCurrency': summary.homeCurrency,
+      'totalBudgetHome': summary.totalBudgetHome,
+      'totalSpentHome': summary.totalSpentHome,
+      'transactions': expenses
+          .map(
+            (e) => {
+              'externalId': e.id,
+              'title': e.title,
+              'category': e.category,
+              'amountLocal': e.amountLocal,
+              'currencyLocal': e.currencyLocal,
+              'amountHome': e.amountHome,
+              'spentAt': e.spentAt.toIso8601String(),
+            },
+          )
+          .toList(),
+    };
   }
 
   Future<void> downloadOfflinePack(String countryCode) async {
@@ -660,6 +1201,7 @@ class NitikaraAppState extends ChangeNotifier {
     );
     chatMessages = [...chatMessages, userMsg];
     isBusy = true;
+    isLoadingCompanion = true;
     notifyListeners();
 
     try {
@@ -668,21 +1210,43 @@ class NitikaraAppState extends ChangeNotifier {
         lat: currentLat,
         lng: currentLng,
         tripId: activeTrip.id.startsWith('trip-active-') ? null : activeTrip.id,
+        lang: profile.preferredLang == 'en' ? 'en' : 'id',
+        travelMode: activeTrip.mode,
       );
       chatMessages = [...chatMessages, reply];
+      if (voiceService.autoSpeak) {
+        await voiceService.speak(
+          messageId: reply.id,
+          text: reply.content,
+          lang: profile.preferredLang,
+        );
+      }
     } catch (err) {
       companionError = _friendlyError(err);
     } finally {
       isBusy = false;
+      isLoadingCompanion = false;
       notifyListeners();
     }
   }
 
+  Future<void> clearCompanionChat() async {
+    await voiceService.stopSpeaking();
+    chatMessages = [];
+    companionError = null;
+    notifyListeners();
+    await _repository.clearCompanionHistory(tripId: activeTrip.id);
+  }
+
   BudgetSummary computeBudgetSummary() {
-    if (_serverBudgetSummary != null) {
+    final localCurr = rulesCheck.detectedCurrency;
+    if (_serverBudgetSummary != null &&
+        _serverBudgetSummary!.localCurrency == localCurr &&
+        _serverBudgetSummary!.homeCurrency == profile.homeCurrency) {
       return _serverBudgetSummary!;
     }
 
+    final isEn = profile.preferredLang == 'en';
     final totalDays =
         max(1, activeTrip.endDate.difference(activeTrip.startDate).inDays + 1);
     final elapsedDays = min(
@@ -703,8 +1267,19 @@ class NitikaraAppState extends ChangeNotifier {
       if (e.category == 'transit') transitHome += e.amountHome;
     }
 
-    final remainingHome = max(0.0, activeTrip.totalBudgetHome - totalSpentHome);
-    final rate = liveRate.rate > 0 ? liveRate.rate : 1.0;
+    final remainingHome =
+        max(0.0, activeTrip.totalBudgetHome - totalSpentHome);
+    final rate = (localCurr == profile.homeCurrency)
+        ? 1.0
+        : (liveRate.base == localCurr &&
+                liveRate.target == profile.homeCurrency &&
+                liveRate.rate > 0
+            ? liveRate.rate
+            : (liveRate.target == localCurr &&
+                    liveRate.base == profile.homeCurrency &&
+                    liveRate.rate > 0
+                ? 1.0 / liveRate.rate
+                : 1.0));
     final remainingLocal = remainingHome / rate;
     final safeDailyHome = remainingHome / remainingDays;
     final safeDailyLocal = safeDailyHome / rate;
@@ -727,10 +1302,13 @@ class NitikaraAppState extends ChangeNotifier {
         code: paceStatus == 'over_pace' ? 'PACE_HIGH' : 'PACE_HEALTHY',
         severity: paceStatus == 'over_pace' ? 'warning' : 'info',
         title: paceStatus == 'over_pace'
-            ? 'Belanja harian melampaui target'
-            : 'Ritme anggaran aman',
-        detail:
-            'Batas aman harian untuk $remainingDays hari tersisa: ${safeDailyLocal.round()} ${liveRate.base} (~${safeDailyHome.round()} ${profile.homeCurrency}).',
+            ? (isEn
+                ? 'Daily spending is above pace'
+                : 'Belanja harian melampaui target')
+            : (isEn ? 'Budget pace looks healthy' : 'Ritme anggaran aman'),
+        detail: isEn
+            ? 'Safe daily limit for $remainingDays day(s) left: ${safeDailyLocal.round()} $localCurr (~${safeDailyHome.round()} ${profile.homeCurrency}).'
+            : 'Batas aman harian untuk $remainingDays hari tersisa: ${safeDailyLocal.round()} $localCurr (~${safeDailyHome.round()} ${profile.homeCurrency}).',
       ),
     ];
 
@@ -739,9 +1317,12 @@ class NitikaraAppState extends ChangeNotifier {
         FinancialSuggestion(
           code: 'TRANSIT_PASS',
           severity: 'saving',
-          title: 'Pertimbangkan Day Pass Transportasi',
-          detail:
-              'Porsi biaya transit >22%. Bandingkan tarif single-trip dengan 1-Day Pass operator lokal.',
+          title: isEn
+              ? 'Consider a local transit Day Pass'
+              : 'Pertimbangkan Day Pass Transportasi',
+          detail: isEn
+              ? 'Transit exceeds 22% of total spend. Compare single rides against a local 1-Day Pass.'
+              : 'Porsi biaya transit >22%. Bandingkan tarif single-trip dengan 1-Day Pass operator lokal.',
           estimatedSavingHome: (transitHome * 0.25).roundToDouble(),
         ),
       );
@@ -753,9 +1334,12 @@ class NitikaraAppState extends ChangeNotifier {
         FinancialSuggestion(
           code: 'LOCAL_FOOD_SWAP',
           severity: 'saving',
-          title: 'Opsi makan hemat di $stayLabel',
-          detail:
-              'Belanja makan >35% total pengeluaran. Cari set menu makan siang lokal di sekitar penginapan.',
+          title: isEn
+              ? 'Budget dining picks near $stayLabel'
+              : 'Opsi makan hemat di $stayLabel',
+          detail: isEn
+              ? 'Food exceeds 35% of spending. Try neighborhood lunch sets near your stay.'
+              : 'Belanja makan >35% total pengeluaran. Cari set menu makan siang lokal di sekitar penginapan.',
           estimatedSavingHome: (foodHome * 0.3).roundToDouble(),
         ),
       );
@@ -763,7 +1347,7 @@ class NitikaraAppState extends ChangeNotifier {
 
     return BudgetSummary(
       homeCurrency: profile.homeCurrency,
-      localCurrency: liveRate.base,
+      localCurrency: localCurr,
       exchangeRateLocalToHome: rate,
       totalBudgetHome: activeTrip.totalBudgetHome,
       totalSpentHome: totalSpentHome,
@@ -786,7 +1370,6 @@ class NitikaraAppState extends ChangeNotifier {
     return err.toString();
   }
 }
-
 
 String travelDate(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

@@ -63,6 +63,8 @@ class _NitikaraAppState extends State<NitikaraApp> {
           title: 'Nitikara',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(allowNetworkFont: widget.allowNetworkFont),
+          darkTheme: AppTheme.dark(allowNetworkFont: widget.allowNetworkFont),
+          themeMode: widget.appState.themeMode,
           locale: Locale(widget.appState.profile.preferredLang),
           localizationsDelegates: const [
             AppLocalizations.delegate,

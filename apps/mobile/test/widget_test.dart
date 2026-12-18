@@ -129,8 +129,31 @@ MockClient _buildLiveMockHttp() {
             'endDate':
                 DateTime.now().add(const Duration(days: 5)).toIso8601String(),
             'totalBudgetHome': 12000000,
+            'mode': 'planning',
           },
           'primaryStay': null,
+          'itinerary': <dynamic>[],
+          'bookings': <dynamic>[],
+        }),
+        200,
+      );
+    }
+    if (path == '/api/v1/trips/trip-live-1' && req.method == 'PATCH') {
+      final decoded = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'trip': {
+            'id': 'trip-live-1',
+            'title': decoded['title'] ?? 'Perjalanan Kyoto',
+            'destinationCountryCode': 'JP',
+            'destinationCity': 'Kyoto',
+            'localCurrency': 'JPY',
+            'startDate': DateTime.now().toIso8601String(),
+            'endDate':
+                DateTime.now().add(const Duration(days: 5)).toIso8601String(),
+            'totalBudgetHome': decoded['totalBudgetHome'] ?? 12000000,
+            'mode': decoded['mode'] ?? 'planning',
+          },
         }),
         200,
       );
@@ -239,10 +262,20 @@ MockClient _buildLiveMockHttp() {
     if (path == '/api/v1/currency/live') {
       return http.Response(
         jsonEncode({
-          'base': req.url.queryParameters['base'] ?? 'JPY',
+          'base': req.url.queryParameters['base'] ?? 'USD',
           'target': req.url.queryParameters['target'] ?? 'IDR',
           'rate': 106.0,
-          'provider': 'frankfurter',
+          'provider': 'open_er_api',
+        }),
+        200,
+      );
+    }
+    if (path == '/api/v1/currency/rates') {
+      return http.Response(
+        jsonEncode({
+          'base': req.url.queryParameters['base'] ?? 'JPY',
+          'rates': {'IDR': 106.0, 'USD': 0.0065, 'SGD': 0.0087, 'EUR': 0.006},
+          'provider': 'open_er_api',
         }),
         200,
       );
@@ -260,6 +293,19 @@ MockClient _buildLiveMockHttp() {
             'icCardTip': 'Gunakan Suica atau ICOCA.',
             'passSuggestion': 'Tidak perlu pass harian untuk rute ini.',
             'sourceUrl': 'https://www.westjr.co.jp',
+            'routePoints': [
+              {'lat': 35.0037, 'lng': 135.7756},
+              {'lat': 34.9671, 'lng': 135.7727},
+            ],
+            'waypoints': [
+              {
+                'name': 'Inari Station',
+                'lat': 34.9671,
+                'lng': 135.7727,
+                'kind': 'station',
+                'stepOrder': 1,
+              },
+            ],
             'steps': [
               {
                 'order': 1,
@@ -273,6 +319,8 @@ MockClient _buildLiveMockHttp() {
                 'exitGate': 'East Exit',
                 'durationMin': 8,
                 'fareLocal': 150,
+                'lat': 34.9671,
+                'lng': 135.7727,
               },
             ],
           },
@@ -316,13 +364,128 @@ MockClient _buildLiveMockHttp() {
     if (path == '/api/v1/companion/history') {
       return http.Response(jsonEncode({'messages': <dynamic>[]}), 200);
     }
+    if (path == '/api/v1/trips/trip-live-1/itinerary/import') {
+      return http.Response(
+        jsonEncode({
+          'importedCount': 2,
+          'items': [
+            {
+              'id': 'it-1',
+              'tripId': 'trip-live-1',
+              'dayNumber': 1,
+              'startTime': '09:30',
+              'title': 'Arrive at Airport',
+              'category': 'flight',
+              'locationName': 'Kansai Airport (KIX)',
+              'isCompleted': false,
+            },
+            {
+              'id': 'it-2',
+              'tripId': 'trip-live-1',
+              'dayNumber': 1,
+              'startTime': '14:00',
+              'title': 'Hotel Check-in',
+              'category': 'stay',
+              'locationName': 'Higashiyama Kyoto',
+              'isCompleted': false,
+            },
+          ],
+        }),
+        201,
+      );
+    }
+    if (path == '/api/v1/trips/trip-live-1/bookings' && req.method == 'POST') {
+      final decoded = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'booking': {
+            'id': 'bk-1',
+            'tripId': 'trip-live-1',
+            'bookingType': decoded['bookingType'] ?? 'hotel',
+            'title': decoded['title'] ?? 'Booked Hotel',
+            'provider': decoded['provider'] ?? 'Agoda',
+            'confirmationCode': decoded['confirmationCode'] ?? 'HTL999',
+            'locationAddress': decoded['locationAddress'] ?? 'Gion Kyoto',
+            'isAnchor': decoded['setAsAnchor'] == true,
+          },
+          if (decoded['setAsAnchor'] == true)
+            'primaryStay': {
+              'id': 'anchor-bk-1',
+              'tripId': 'trip-live-1',
+              'name': decoded['title'] ?? 'Booked Hotel',
+              'address': decoded['locationAddress'] ?? 'Gion Kyoto',
+              'stayType': 'hotel',
+              'nightlyPriceLocal': 9000,
+              'currencyLocal': 'JPY',
+              'lat': 35.0037,
+              'lng': 135.7756,
+            },
+        }),
+        201,
+      );
+    }
+    if (path == '/api/v1/discovery/flights') {
+      return http.Response(
+        jsonEncode({
+          'flights': [
+            {
+              'airline': 'ANA',
+              'flightNumber': 'NH 836',
+              'origin': 'CGK',
+              'destination': 'KIX',
+              'departureAt': '2026-12-20T06:55:00',
+              'arrivalAt': '2026-12-20T16:15:00',
+              'durationMinutes': 440,
+              'stops': 0,
+              'price': 6450000,
+              'currency': 'IDR',
+              'provider': 'skyscanner',
+            },
+          ],
+        }),
+        200,
+      );
+    }
+    if (path == '/api/v1/discovery/activities') {
+      return http.Response(
+        jsonEncode({
+          'activities': [
+            {
+              'id': 'act-1',
+              'title': 'Kiyomizu-dera Temple Walk',
+              'category': 'culture',
+              'distanceMeters': 650,
+              'price': 400,
+              'currency': 'JPY',
+              'lat': 34.9949,
+              'lng': 135.7850,
+              'provider': 'osm_overpass',
+            },
+          ],
+          'hasMore': false,
+          'total': 1,
+        }),
+        200,
+      );
+    }
+    if (path == '/api/v1/finance/koinu/export-preview') {
+      return http.Response(
+        jsonEncode({
+          'schemaVersion': 'koinu-sync-v1',
+          'connected': false,
+          'tripId': 'trip-live-1',
+          'summary': {'totalBudgetHome': 12000000, 'homeCurrency': 'IDR'},
+        }),
+        200,
+      );
+    }
     return http.Response(jsonEncode({}), 404);
   });
 }
 
 void main() {
   testWidgets(
-      'Nitikara live data & real GPS flow: Splash -> Intro -> Auth -> Calibration -> Live Home/OSM Search/Map -> Logout',
+      'Nitikara full revamped journey: Splash -> Onboarding -> Auth -> Calibration -> Explore/Travel Mode/Flights/Transit/AI/Live Kurs/Profile Dark Mode & Confirm Logout',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2.0;
@@ -331,7 +494,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final cacheDb = InMemoryCacheStore();
     final repo = TravelRepository(
-      apiClient: ApiClient(client: _buildLiveMockHttp(), baseUrl: 'http://127.0.0.1:9999'),
+      apiClient:
+          ApiClient(client: _buildLiveMockHttp(), baseUrl: 'http://127.0.0.1:9999'),
       cacheDb: cacheDb,
     );
     final appState = NitikaraAppState(
@@ -352,10 +516,17 @@ void main() {
 
     // 0. Logged-out splash -> Onboarding
     await tester.pump(const Duration(milliseconds: 80));
-    expect(find.textContaining('Teman jalan hemat'), findsOneWidget);
+    expect(find.textContaining('Teman perjalanan pintar'), findsOneWidget);
     await tester.pumpAndSettle();
 
-    // 1. Intro Slide 1 -> Slide 2 -> Slide 3 -> Auth Gate
+    // 1. Bilingual toggle works on Onboarding, then continue in ID
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+    expect(find.text('Skip'), findsOneWidget);
+    await tester.tap(find.text('ID'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lewati'), findsOneWidget);
+
     await tester.tap(find.text('Lanjut'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lanjut'));
@@ -384,10 +555,10 @@ void main() {
 
     // 3. Calibration Grid -> Enter Main App (resolves live GPS in Kyoto)
     expect(find.text('Di mana basis asalmu?'), findsOneWidget);
-    await tester.tap(find.text('Simpan & Masuk Aplikasi'));
+    await tester.tap(find.text('Simpan & Lanjutkan'));
     await tester.pumpAndSettle();
 
-    // 4. Home Live Hero rendered with live GPS location & API stays
+    // 4. Home Live Hero rendered cleanly with ZERO overflow
     expect(find.text('Siap jelajah Kyoto, Diaz?'), findsOneWidget);
     expect(find.text('Kyoto, JP'), findsWidgets);
     expect(find.text('Kamo River Pocket Homestay'), findsWidgets);
@@ -400,19 +571,15 @@ void main() {
     await tester.tap(find.text('Tampilkan hasil'));
     await tester.pumpAndSettle();
 
-    final priceChip = find.text('Rentang Harga');
-    await tester.ensureVisible(priceChip);
-    await tester.tap(priceChip);
+    // 4c. Switch to Travel Mode via confirmation dialog!
+    await tester.tap(find.text('Mode Rencana'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Terapkan harga'));
+    expect(find.text('Aktifkan Mode Travel'), findsOneWidget);
+    await tester.tap(find.text('Konfirmasi'));
     await tester.pumpAndSettle();
-    expect(find.text('Harga Aktif'), findsOneWidget);
-    await tester.tap(find.text('Reset filter'));
-    await tester.pumpAndSettle();
+    expect(find.text('Mode Travel Aktif'), findsOneWidget);
 
-    expect(find.text('Atraksi dan aktivitas'), findsNothing);
-
-    // 4c. Toggle floating Map pill -> Map mode -> back to List mode
+    // 4d. Toggle floating Map pill -> Map mode -> back to List mode
     await tester.tap(find.text('Peta'));
     await tester.pumpAndSettle();
     expect(find.text('Daftar'), findsOneWidget);
@@ -425,13 +592,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Larangan Tidak Tertulis'), findsOneWidget);
     expect(find.textContaining('Gang Privat Gion'), findsOneWidget);
-
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
-    // 6. Open Stay Detail Screen & switch Stay Anchor to Tokyo
+    // 6. Open Stay Detail Screen & set Stay Anchor to Tokyo
     final homeScroll = find
-        .descendant(of: find.byType(HomeScreen), matching: find.byType(Scrollable))
+        .descendant(
+          of: find.byType(HomeScreen),
+          matching: find.byType(Scrollable),
+        )
         .first;
     final asakusaCard = find.text('Asakusa Kuramae Bunk Stay');
     await tester.scrollUntilVisible(asakusaCard, 250, scrollable: homeScroll);
@@ -448,14 +617,8 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
     expect(appState.rulesCheck.detectedCity, 'Tokyo');
-    await tester.scrollUntilVisible(
-      find.text('Tokyo, JP'),
-      -300,
-      scrollable: homeScroll,
-    );
-    expect(find.text('Tokyo, JP'), findsWidgets);
 
-    // 7. Navigate to Transit Decoder tab -> tap live station chip 'Inari Station'
+    // 7. Interactive Transit tab -> tap live station chip 'Inari Station' -> Guided Mode
     await tester.tap(find.byTooltip('Transit & Map'));
     await tester.pumpAndSettle();
     final stationChip = find.text('Inari Station');
@@ -467,25 +630,28 @@ void main() {
       transitWarning,
       200,
       scrollable: find
-          .descendant(of: find.byType(TransitScreen), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(TransitScreen),
+            matching: find.byType(Scrollable),
+          )
           .first,
     );
     expect(transitWarning, findsOneWidget);
 
-    // 8. Navigate to Nitikara AI Companion tab -> sends live Gemini request
+    // 8. Nitikara AI Companion tab -> sends live Gemini request
     await tester.tap(find.byTooltip('Nitikara AI'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Makan malam hemat dekat homestay'));
+    await tester.tap(find.textContaining('Lagi lapar'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Asakusa Kuramae Bunk Stay'), findsWidgets);
 
-    // 9. Navigate to Live Kurs & Wallet tab and log an expense
+    // 9. Live Kurs & Budget tab -> log expense & verify Koinu card exists
     await tester.tap(find.byTooltip('Kurs & Budget'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Catat'));
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.widgetWithText(TextField, 'Nama Pengeluaran (mis. Ramen)'),
+      find.widgetWithText(TextField, 'Nama Pengeluaran (mis. Makan siang)'),
       'Matcha Latte',
     );
     await tester.enterText(
@@ -494,41 +660,59 @@ void main() {
     );
     await tester.tap(find.text('Simpan Pengeluaran'));
     await tester.pumpAndSettle();
+    final walletScroll = find
+        .descendant(
+          of: find.byType(WalletKursScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
     await tester.scrollUntilVisible(
       find.text('Matcha Latte'),
       250,
-      scrollable: find
-          .descendant(of: find.byType(WalletKursScreen), matching: find.byType(Scrollable))
-          .first,
+      scrollable: walletScroll,
     );
     expect(find.text('Matcha Latte'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Sinkronisasi Anggaran Koinu'),
+      250,
+      scrollable: walletScroll,
+    );
+    expect(find.text('Sinkronisasi Anggaran Koinu'), findsOneWidget);
 
-    // 10. Navigate to Profile tab -> verify Real GPS card & Logout -> /auth
+    // 10. Revamped Profile -> Dark Mode toggle + Logout confirmation dialog -> /auth
     await tester.tap(find.byTooltip('Profile'));
     await tester.pumpAndSettle();
     final profileScroll = find
-        .descendant(of: find.byType(ProfileScreen), matching: find.byType(Scrollable))
+        .descendant(
+          of: find.byType(ProfileScreen),
+          matching: find.byType(Scrollable),
+        )
         .first;
-    final gpsBtn = find.text('Perbarui Lokasi GPS Perangkat');
-    await tester.scrollUntilVisible(gpsBtn, 250, scrollable: profileScroll);
-    await tester.ensureVisible(gpsBtn);
+    final darkSwitch = find.text('Mode Gelap');
+    await tester.scrollUntilVisible(darkSwitch, 200, scrollable: profileScroll);
+    await tester.ensureVisible(darkSwitch);
     await tester.pumpAndSettle();
-    await tester.tap(gpsBtn);
+    await tester.tap(darkSwitch);
     await tester.pumpAndSettle();
-    expect(appState.isUsingDeviceGps, isTrue);
+    expect(appState.isDarkMode, isTrue);
 
     final logoutBtn = find.text('Keluar Akun');
-    await tester.scrollUntilVisible(logoutBtn, -250, scrollable: profileScroll);
+    await tester.scrollUntilVisible(logoutBtn, 250, scrollable: profileScroll);
     await tester.ensureVisible(logoutBtn);
     await tester.pumpAndSettle();
     await tester.tap(logoutBtn);
+    await tester.pumpAndSettle();
+    // Verify confirmation dialog prevents accidental logout
+    expect(find.text('Keluar dari Nitikara?'), findsOneWidget);
+    await tester.tap(find.text('Keluar Akun').last);
     await tester.pumpAndSettle();
     expect(find.text('Masuk untuk mulai perjalanan'), findsOneWidget);
 
     await cacheDb.close();
   });
 
-  testWidgets('Authenticated session displays personalized logged-in splash before Home',
+  testWidgets(
+      'Authenticated session displays personalized logged-in splash before Home',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2.0;
@@ -546,7 +730,8 @@ void main() {
 
     final cacheDb = InMemoryCacheStore();
     final repo = TravelRepository(
-      apiClient: ApiClient(client: _buildLiveMockHttp(), baseUrl: 'http://127.0.0.1:9999'),
+      apiClient:
+          ApiClient(client: _buildLiveMockHttp(), baseUrl: 'http://127.0.0.1:9999'),
       cacheDb: cacheDb,
     );
     final appState = NitikaraAppState(
@@ -570,6 +755,159 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(find.text('Siap jelajah Kyoto, Diaz?'), findsOneWidget);
+
+    await cacheDb.close();
+  });
+
+  testWidgets(
+      'English mode: Trip Setup template import, Attractions lazy-load, Flights swap/search/tickets, Live Kurs swap & Koinu preview',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({
+      'nitikara_intro_seen': true,
+      'nitikara_calibrated': true,
+      'nitikara_jwt': 'jwt-en-user',
+      'nitikara_home_country': 'ID',
+      'nitikara_home_city': 'Jakarta',
+      'nitikara_home_currency': 'IDR',
+      'nitikara_lang': 'en',
+    });
+
+    final cacheDb = InMemoryCacheStore();
+    final repo = TravelRepository(
+      apiClient: ApiClient(
+        client: _buildLiveMockHttp(),
+        baseUrl: 'http://127.0.0.1:9999',
+      ),
+      cacheDb: cacheDb,
+    );
+    final appState = NitikaraAppState(
+      repository: repo,
+      locationService: _TestLocationService(),
+      googleAuthService: _TestGoogleAuthService(),
+    );
+    await appState.initialize();
+    await appState.updateLanguage('en');
+
+    await tester.pumpWidget(
+      NitikaraApp(
+        appState: appState,
+        allowNetworkFont: false,
+        renderMapTiles: false,
+        splashDuration: const Duration(milliseconds: 200),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Verify English Home screen & lazy-load Attractions tab
+    expect(find.text('Ready to explore Kyoto, Diaz?'), findsOneWidget);
+    await tester.tap(find.text('Attractions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kiyomizu-dera Temple Walk'), findsOneWidget);
+
+    // 2. Open Trip Setup -> Already have a plan -> Copy template & Import
+    await tester.tap(find.text('Plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set Up Your Trip'), findsOneWidget);
+    await tester.tap(find.text('I already have an itinerary or bookings'));
+    await tester.pumpAndSettle();
+    final setupScroll = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('Copy Template'),
+      200,
+      scrollable: setupScroll,
+    );
+    await tester.ensureVisible(find.text('Copy Template'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy Template'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Import to Trip'),
+      200,
+      scrollable: setupScroll,
+    );
+    await tester.ensureVisible(find.text('Import to Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import to Trip'));
+    await tester.pumpAndSettle();
+    expect(appState.itinerary.length, 2);
+
+    // Navigate back to chooser then Home
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    // 3. Open Flights tab from 3D strip -> Search Flights -> Swap -> Search -> My Tickets
+    await tester.tap(find.text('Flights'));
+    await tester.pumpAndSettle();
+    final homeScroll = find
+        .descendant(
+          of: find.byType(HomeScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Search Flights'),
+      200,
+      scrollable: homeScroll,
+    );
+    await tester.ensureVisible(find.text('Search Flights'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search Flights'));
+    await tester.pumpAndSettle();
+    expect(find.text('CGK'), findsOneWidget);
+    await tester.tap(find.byTooltip('Swap airports'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Swap airports'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search Flights').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ANA'), findsWidgets);
+
+    // Switch to My Tickets & attach a booked hotel as Stay Anchor
+    await tester.tap(find.textContaining('My Tickets & Hotels'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add Booked Hotel / Anchor'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Hotel / Homestay Name'),
+      'Kyoto Ryokan Blossom',
+    );
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(appState.primaryStay?.name, 'Kyoto Ryokan Blossom');
+
+    // Back to Home -> Wallet & Live Kurs -> Swap currency & Koinu preview
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Kurs & Budget'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Swap Currencies'));
+    await tester.pumpAndSettle();
+    final walletScroll = find
+        .descendant(
+          of: find.byType(WalletKursScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Preview Koinu Export Payload'),
+      250,
+      scrollable: walletScroll,
+    );
+    await tester.ensureVisible(find.text('Preview Koinu Export Payload'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Preview Koinu Export Payload'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('schemaVersion'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
 
     await cacheDb.close();
   });

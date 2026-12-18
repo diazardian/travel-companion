@@ -22,6 +22,8 @@ const StaysQuerySchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
 }).refine(({ checkin, checkout, adults, guestNationality }) =>
   !checkin && !checkout && !adults && !guestNationality ||
   Boolean(checkin && checkout && checkin < checkout && adults && guestNationality),
@@ -36,13 +38,21 @@ export function createStaysRoutes(staysService: StaysService) {
     if (!parsed.success) {
       return c.json({ error: 'Invalid stay search query', details: parsed.error.flatten() }, 400);
     }
-    const { checkin, checkout, adults, guestNationality, ...query } = parsed.data;
-    const items = await staysService.searchBudgetStays({
+    const { checkin, checkout, adults, guestNationality, offset, limit, ...query } = parsed.data;
+    const allItems = await staysService.searchBudgetStays({
       ...query, useNuitee: Boolean(c.get('userId')),
       rateSearch: checkin && checkout && adults && guestNationality
         ? { checkin, checkout, adults, guestNationality } : undefined,
     });
-    return c.json({ stays: items, count: items.length });
+    const paged = limit !== undefined ? allItems.slice(offset, offset + limit) : allItems;
+    const nextOffset = limit !== undefined && offset + limit < allItems.length ? offset + limit : null;
+    return c.json({
+      stays: paged,
+      count: paged.length,
+      total: allItems.length,
+      hasMore: nextOffset !== null,
+      nextOffset,
+    });
   });
 
   return app;
